@@ -62,7 +62,7 @@
     #sec-wo { order: -3; }
     #sec-setup-grid { order: -2; }
     #sec-tel { order: -1; }
-    #sec-conn > summary {
+    #sec-conn > summary, #sec-tel > summary {
       list-style: none;
       color: var(--text);
       flex-wrap: wrap;
@@ -71,16 +71,16 @@
       min-height: 48px;
       padding: 0;
     }
-    #sec-conn > summary::-webkit-details-marker { display: none; }
-    #sec-conn:not([open]) { padding-block: 0.65rem; }
-    #sec-conn > summary .conn-title { font-size: 1.05rem; font-weight: 700; }
+    #sec-conn > summary::-webkit-details-marker, #sec-tel > summary::-webkit-details-marker { display: none; }
+    #sec-conn:not([open]), #sec-tel:not([open]) { padding-block: 0.65rem; }
+    #sec-conn > summary .conn-title, #sec-tel > summary .conn-title { font-size: 1.05rem; font-weight: 700; }
     #device-subtitle { font-size: 0.8rem; }
     h1 { font-size: 1.32rem; }
     .wo-help-details { margin-block: 0.15rem 0.35rem; }
     .wo-help-details summary { min-height: 36px; font-size: 0.85rem; }
     .conn-summary-sub { flex-basis: 100%; font-size: 0.86rem; color: var(--muted); font-weight: 400; }
     .conn-chevron { margin-inline-start: auto; color: var(--muted); font-size: 1.1rem; transition: transform 0.15s ease; }
-    #sec-conn[open] .conn-chevron { transform: rotate(180deg); }
+    #sec-conn[open] .conn-chevron, #sec-tel[open] .conn-chevron { transform: rotate(180deg); }
     .conn-body { border-top: 1px solid var(--border); margin-block-start: 0.6rem; padding-block-start: 0.75rem; }
     .conn-note { font-size: 0.84rem; color: var(--muted); margin-block: 0.35rem 0; }
     .sub-h { font-size: 0.95rem; font-weight: 700; margin-block: 1rem 0.4rem; color: var(--muted); }
@@ -430,8 +430,14 @@
       </div>
     </details>
 
-    <section id="sec-tel" aria-labelledby="tel-h">
-      <h2 id="tel-h">Live Telemetry</h2>
+    <details id="sec-tel" class="panel-card">
+      <summary>
+        <span class="conn-title" id="tel-h">Live Telemetry</span>
+        <span id="tel-summary-badge" class="badge">○ —</span>
+        <span class="conn-chevron" aria-hidden="true">▾</span>
+        <span class="conn-summary-sub" id="tel-summary-sub">Force, set weight and 30s chart</span>
+      </summary>
+      <div class="conn-body">
       <div class="badge-row">
         <span id="load-badge" class="badge">○ Unknown load state</span>
         <span id="mode-badge" class="badge">Mode: —</span>
@@ -491,7 +497,8 @@
           </div>
         </details>
       </figure>
-    </section>
+      </div>
+    </details>
 
     <section id="sec-wo" aria-labelledby="wo-h">
       <h2 id="wo-h">Workouts</h2>
@@ -768,6 +775,13 @@
     const MODE_LABELS = { standard: 'Standard', eccentric: 'Eccentric', chain: 'Chain / Spring', speed: 'Speed (isokinetic)', gear: 'Gear' };
     const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
     const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+
+    const telDetailsEl = $('sec-tel');
+    telDetailsEl.open = lsGet('innodigym.telOpen') === '1';
+    telDetailsEl.addEventListener('toggle', () => {
+      lsSet('innodigym.telOpen', telDetailsEl.open ? '1' : '0');
+      if (telDetailsEl.open) requestAnimationFrame(() => { drawChart(); updateChartA11y(); });
+    });
 
     let bannerTimer = null;
     function announce(msg, kind) {
@@ -1151,6 +1165,15 @@
         lb.textContent = '○ IDLE — unloaded (no tension)';
       }
       $('mode-badge').textContent = 'Mode: ' + (t.mode ? (MODE_LABELS[t.mode] || t.mode) : '—');
+      const tsb = $('tel-summary-badge');
+      if (!connected) { tsb.className = 'badge'; tsb.textContent = '○ Offline'; }
+      else if (s.loaded) { tsb.className = 'badge warn'; tsb.textContent = '● LOADED'; }
+      else { tsb.className = 'badge ok'; tsb.textContent = '○ IDLE'; }
+      const modeShort = t.mode ? (MODE_LABELS[t.mode] || t.mode).split(' ')[0] : '—';
+      const setTxt = typeof t.set_kg_l === 'number' ? `${$('m-set').textContent} kg` : '—';
+      $('tel-summary-sub').textContent = connected
+        ? `${modeShort} · Set ${setTxt} · Force ${fmt(t.force_kg_l)}/${fmt(t.force_kg_r)} kg`
+        : 'Connect to view live force, chart and samples';
 
       // Sticky HUD load / target kg
       const hLoad = $('hud-load');
