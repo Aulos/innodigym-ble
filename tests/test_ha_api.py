@@ -29,7 +29,7 @@ api = _load_api_module()
 class ComponentStaticChecksTests(unittest.TestCase):
     def test_all_component_python_files_compile(self):
         files = sorted(CC_DIR.glob("*.py"))
-        self.assertGreaterEqual(len(files), 11)
+        self.assertGreaterEqual(len(files), 12)
         for f in files:
             py_compile.compile(str(f), doraise=True)
 

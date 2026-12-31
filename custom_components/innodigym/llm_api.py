@@ -1,0 +1,249 @@
+"""Native Home Assistant LLM API ("Tool Provider") for Innodigym (HA 2024.11+ / verified on 2026.12).
+
+Registers an API named "Innodigym" via llm.async_register_api(), which makes it appear in
+conversation agents' Tool Providers selector (next to "Device control") and automatically
+exposes its tools over Home Assistant's MCP Server integration at /api/mcp/<API ID>.
+"""
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Any, Dict
+
+import probatio
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import llm
+
+from .api import InnodigymBridgeError
+from .const import DOMAIN, MODES
+from .coordinator import InnodigymCoordinator
+
+API_PROMPT = (
+    "You are controlling an Innodigym smart cable gym via the local bridge. "
+    "Important rules:\n"
+    "- All weights are PER CABLE (combined weight is roughly 2x the per-cable weight). "
+    "Respect the machine's reported min/max kg limits.\n"
+    "- Setting weight or mode (innodigym__set_weight) NEVER turns motor tension on; it is only "
+    "accepted while the machine is unloaded (idle). If loaded, the call fails with an error — "
+    "tell the user to unload first.\n"
+    "- innodigym__unload immediately removes motor tension and is always safe to call.\n"
+    "- innodigym__load turns motor resistance ON remotely. Only call it when the user explicitly "
+    "asks to load/apply resistance right now and is holding the handle or clear of cables, and "
+    "pass confirm=true. If the bridge has load disabled, report that honestly.\n"
+    "- Raw rep numbers in status are cumulative machine counters that do not reset between sets. "
+    "To count reps during an exercise window, use innodigym__measure_workout which returns rep deltas."
+)
+
+
+class _BaseGymTool(llm.Tool):
+    """Shared coordinator access and consistent error handling for Innodigym LLM tools."""
+
+    integration = DOMAIN
+
+    def __init__(self, coordinator: InnodigymCoordinator) -> None:
+        self._coord = coordinator
+
+    async def _call_bridge(self, coro) -> llm.ToolResult:
+        try:
+            state = await coro
+        except InnodigymBridgeError as err:
+            if err.state is not None and isinstance(err.state, dict):
+                self._coord.apply_bridge_state_sync(err.state)
+            # Model-readable failure (HA relays error=True results cleanly to the model):
+            return llm.ToolResult(data={"error": str(err), "success": False}, error=True)
+        except Exception as err:  # noqa: BLE001 - network/client errors become model-readable tool results
+            return llm.ToolResult(data={"error": f"{type(err).__name__}: {err}", "success": False}, error=True)
+        if isinstance(state, dict) and "telemetry" in state:
+            self._coord.apply_bridge_state_sync(state)
+            return llm.ToolResult(data={**_status_summary(state), "success": True})
+        return llm.ToolResult(data={"success": True})
+
+
+def _status_summary(state: Dict[str, Any]) -> Dict[str, Any]:
+    t = state.get("telemetry") or {}
+    info = state.get("info") or {}
+    out: Dict[str, Any] = {
+        "connected": bool(state.get("connected")),
+        "model": state.get("model"),
+        "loaded": bool(state.get("loaded")) if state.get("connected") else None,
+        "volume": state.get("volume"),
+        "load_button_available": bool(state.get("allow_load")),
+    }
+    if "min_kg" in info and "max_kg" in info:
+        out["min_weight_kg_per_cable"] = info["min_kg"]
+        out["max_weight_kg_per_cable"] = info["max_kg"]
+    if state.get("connected") and t:
+        out.update({
+            "mode": t.get("mode"),
+            "target_weight_kg_l": t.get("set_kg_l"),
+            "target_weight_kg_r": t.get("set_kg_r"),
+            "force_kg_l": t.get("force_kg_l"),
+            "force_kg_r": t.get("force_kg_r"),
+            "reps_counter_l": t.get("reps_l"),
+            "reps_counter_r": t.get("reps_r"),
+        })
+    return out
+
+
+class GetStatusTool(_BaseGymTool):
+    name = "innodigym__get_status"
+    title = "Get gym status"
+    description = "Read current Innodigym gym status: BLE connection, loaded (resistance on/off), mode, target weight per cable, live force, cumulative rep counters, volume, and allowed min/max weight per cable."
+    annotations = llm.ToolAnnotations(read_only=True, destructive=False, idempotent=True, open_world=True)
+    parameters = probatio.Schema({})
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        try:
+            state = await self._coord.client.get_state()
+        except InnodigymBridgeError as err:
+            return llm.ToolResult(data={"error": str(err), "success": False}, error=True)
+        self._coord.apply_bridge_state_sync(state)
+        return llm.ToolResult(data=_status_summary(state))
+
+
+class MeasureWorkoutTool(_BaseGymTool):
+    name = "innodigym__measure_workout"
+    title = "Measure workout activity"
+    description = "Observe live gym telemetry for duration_s seconds (1-15, default 5) and report peak force per cable and how many reps were performed during that window. Use to answer whether someone is exercising right now and how many reps they did."
+    annotations = llm.ToolAnnotations(read_only=True, destructive=False, idempotent=False, open_world=True)
+    parameters = probatio.Schema({probatio.Optional("duration_s", default=5.0): probatio.Coerce(float)})
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        try:
+            dur = max(1.0, min(15.0, float(tool_input.tool_args.get("duration_s", 5.0))))
+        except (TypeError, ValueError):
+            dur = 5.0
+        samples: list[dict[str, Any]] = []
+        loaded_flags: list[bool] = []
+        start = time.monotonic()
+        while True:
+            try:
+                st = await self._coord.client.get_state()
+            except InnodigymBridgeError as err:
+                return llm.ToolResult(data={"error": str(err), "success": False}, error=True)
+            if st.get("connected") and st.get("telemetry"):
+                samples.append(st["telemetry"])
+                loaded_flags.append(bool(st.get("loaded")))
+            now = time.monotonic()
+            if now - start >= dur:
+                break
+            await asyncio.sleep(min(0.25, max(0.05, dur - (now - start))))
+
+        if not samples:
+            return llm.ToolResult(data={"samples": 0, "error": "No live gym telemetry received; machine may be disconnected.", "success": False}, error=True)
+
+        fl = [float(t.get("force_kg_l") or 0.0) for t in samples]
+        fr = [float(t.get("force_kg_r") or 0.0) for t in samples]
+        first, last = samples[0], samples[-1]
+
+        def delta(key: str):
+            if isinstance(first.get(key), int) and isinstance(last.get(key), int):
+                return int(last[key] - first[key])
+            return None
+
+        data = {
+            "success": True,
+            "duration_s": round(time.monotonic() - start, 2),
+            "samples": len(samples),
+            "loaded": loaded_flags[-1],
+            "mode": last.get("mode"),
+            "target_weight_kg_per_cable": last.get("set_kg_l"),
+            "max_force_kg_l": round(max(fl), 2),
+            "max_force_kg_r": round(max(fr), 2),
+            "reps_done_l": delta("reps_l"),
+            "reps_done_r": delta("reps_r"),
+        }
+        return llm.ToolResult(data=data)
+
+
+class SetWeightTool(_BaseGymTool):
+    name = "innodigym__set_weight"
+    title = "Set gym weight and mode"
+    description = (
+        "Set target resistance weight PER CABLE in kg (not combined weight) and mode "
+        "(standard, eccentric, chain, speed) on an UNLOADED Innodigym gym. Does not engage motor tension; "
+        "refused while resistance is loaded or outside machine limits."
+    )
+    annotations = llm.ToolAnnotations(read_only=False, destructive=False, idempotent=True, open_world=True)
+    parameters = probatio.Schema({
+        probatio.Required("weight_kg"): probatio.Coerce(float),
+        probatio.Optional("mode", default="standard"): str,
+    })
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        w = tool_input.tool_args.get("weight_kg")
+        mode = str(tool_input.tool_args.get("mode") or "standard").lower()
+        if mode not in MODES:
+            return llm.ToolResult(data={"error": f"Unknown mode {mode!r}; use one of {', '.join(MODES)}.", "success": False}, error=True)
+        if w is None or float(w) <= 0:
+            return llm.ToolResult(data={"error": "weight_kg must be a positive number (per cable).", "success": False}, error=True)
+        return await self._call_bridge(self._coord.client.set_weight(float(w), mode))
+
+
+class UnloadTool(_BaseGymTool):
+    name = "innodigym__unload"
+    title = "Unload gym (stop resistance)"
+    description = "Immediately remove motor resistance (Unload 05 02) on the Innodigym gym. Safe stop command — use whenever user asks to stop, release tension, or unload."
+    annotations = llm.ToolAnnotations(read_only=False, destructive=False, idempotent=True, open_world=True)
+    parameters = probatio.Schema({})
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        return await self._call_bridge(self._coord.client.unload())
+
+
+class LoadTool(_BaseGymTool):
+    name = "innodigym__load"
+    title = "Load gym (apply resistance)"
+    description = (
+        "Turn motor resistance ON remotely (05 04). SAFETY: tension applies immediately. "
+        "Call ONLY when the user explicitly asked to load/apply resistance now and is holding the handle "
+        "or clear of cables, with confirm=true. Requires bridge started with --allow-load. Use innodigym__unload to stop."
+    )
+    annotations = llm.ToolAnnotations(read_only=False, destructive=True, idempotent=False, open_world=True)
+    parameters = probatio.Schema({probatio.Required("confirm"): bool})
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        if tool_input.tool_args.get("confirm") is not True:
+            return llm.ToolResult(data={"error": "Refused without confirm=true. Confirm with the user before applying motor resistance.", "success": False}, error=True)
+        return await self._call_bridge(self._coord.client.load(confirm=True))
+
+
+class SetVolumeTool(_BaseGymTool):
+    name = "innodigym__set_volume"
+    title = "Set gym buzzer volume"
+    description = "Set Innodigym buzzer volume level (integer 0 to 10, 0 = mute). Returns machine read-back volume."
+    annotations = llm.ToolAnnotations(read_only=False, destructive=False, idempotent=True, open_world=True)
+    parameters = probatio.Schema({probatio.Required("volume"): probatio.Coerce(int)})
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        v = int(tool_input.tool_args.get("volume"))
+        if not (0 <= v <= 10):
+            return llm.ToolResult(data={"error": "Volume must be between 0 and 10 (0 = mute).", "success": False}, error=True)
+        try:
+            state = await self._coord.client.set_volume(v)
+        except InnodigymBridgeError as err:
+            return llm.ToolResult(data={"error": str(err), "success": False}, error=True)
+        if isinstance(state, dict) and "telemetry" in state:
+            self._coord.apply_bridge_state_sync(state)
+        vol = (state or {}).get("volume") if isinstance(state, dict) else None
+        return llm.ToolResult(data={"success": True, "volume": vol, "requested_volume": v})
+
+
+class InnodigymLLMAPI(llm.API):
+    """Innodigym LLM API registered as a selectable Tool Provider for conversation agents."""
+
+    def __init__(self, hass: HomeAssistant, entry, coordinator: InnodigymCoordinator) -> None:
+        super().__init__(hass=hass, id=f"{DOMAIN}-{entry.entry_id}", name="Innodigym", requires_admin=False)
+        self._coordinator = coordinator
+
+    async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
+        c = self._coordinator
+        tools: list[llm.Tool] = [
+            GetStatusTool(c),
+            MeasureWorkoutTool(c),
+            SetWeightTool(c),
+            UnloadTool(c),
+            LoadTool(c),
+            SetVolumeTool(c),
+        ]
+        return llm.APIInstance(api=self, api_prompt=API_PROMPT, llm_context=llm_context, tools=tools)
