@@ -151,3 +151,22 @@ class WorkoutHttpTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UiMarkupRegressionTests(unittest.TestCase):
+    def test_ux_css_hud_and_card_builder_invariants(self):
+        from innodigym_ble.web import INDEX_HTML
+
+        self.assertIn("[hidden] { display: none !important; }", INDEX_HTML)
+        self.assertIn(".metric dd.wo-hero", INDEX_HTML)
+        self.assertIn('id="hud-unload"', INDEX_HTML)
+        self.assertIn('id="gym-view-btn"', INDEX_HTML)
+        self.assertIn('id="wo-skip-set"', INDEX_HTML)
+        self.assertIn('id="wo-ex-cards"', INDEX_HTML)
+        self.assertIn("rep_source", INDEX_HTML)
+        self.assertIn("'data-ex-field': fieldName", INDEX_HTML)
+        self.assertIn("['right', 'Right cable only']", INDEX_HTML)
+        self.assertIn('data-wstep', INDEX_HTML)
+        # Old fragile per-set row table and implicit merge heuristic are gone:
+        self.assertNotIn("tr.wo-row", INDEX_HTML)
+        self.assertNotIn("wo-rows-body", INDEX_HTML)

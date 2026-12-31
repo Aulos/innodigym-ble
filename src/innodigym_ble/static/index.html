@@ -202,8 +202,50 @@
     code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; }
     .metric dd.wo-hero { margin: 0.15rem 0 0; font-size: clamp(2.5rem, 6vw, 3.25rem); font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
     .wo-table-wrap { overflow-x: auto; margin-block-start: 0.6rem; max-width: 100%; }
-    .wo-table input:not([type="checkbox"]):not([type="radio"]), .wo-table select { width: 100%; min-width: 5.2rem; min-height: 44px; padding: 0.35rem 0.45rem; font-size: 0.95rem; border-radius: 6px; border: 1px solid #64748b; background: #0d1628; color: var(--text); }
-    .wo-table td:first-child input[type="text"] { min-width: 9rem; }
+
+    /* Exercise-card plan builder (explicit cards, never merges/splits implicitly) */
+    .wo-builder-panel { margin-block-start: 1rem; border: 1px solid var(--border); border-radius: 10px; padding: 0.85rem; background: var(--panel-2); }
+    #wo-ex-cards { display: grid; gap: 0.75rem; margin-block-start: 0.75rem; }
+    .ex-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 0.75rem; min-width: 0; }
+    .ex-card-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.5rem; align-items: center; }
+    .ex-num { font-weight: 800; color: var(--accent); font-size: 1.05rem; }
+    .ex-card-head input[type="text"] { width: 100%; min-height: 48px; font-weight: 600; }
+    .ex-head-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+    .ex-head-actions button { min-height: 44px; padding: 0.35rem 0.65rem; font-size: 0.88rem; }
+    @media (min-width: 760px) {
+      .ex-card-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+      .ex-head-actions { grid-column: auto; flex-wrap: nowrap; }
+    }
+    .ex-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-block-start: 0.6rem; }
+    @media (max-width: 560px) { .ex-fields { grid-template-columns: 1fr; } }
+    .ex-field-lbl { display: flex; flex-direction: column; font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+    .ex-field-lbl select, .ex-field-lbl input { width: 100%; min-height: 48px; margin-block-start: 0.2rem; font-size: 0.98rem; font-weight: 500; color: var(--text); }
+    .ex-img-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.6rem; align-items: start; margin-block-start: 0.6rem; }
+    .ex-thumb-box { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 3px; width: 104px; }
+    .ex-thumb-lg { width: 96px; height: 88px; object-fit: contain; display: block; background: #fff; border-radius: 4px; }
+    .ex-img-controls { min-width: 0; display: grid; gap: 0.35rem; }
+    .ex-img-controls select { width: 100%; min-height: 48px; }
+    .ex-img-btns { display: flex; flex-wrap: wrap; gap: 0.4rem 0.6rem; align-items: center; }
+    .ex-img-btns button { min-height: 44px; padding: 0.35rem 0.7rem; font-size: 0.88rem; }
+    .ex-img-name { font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
+    .ex-card-footer { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-block-start: 0.65rem; }
+    .ex-card-footer button { min-height: 46px; padding: 0.4rem 0.75rem; font-size: 0.9rem; }
+    .ex-sets-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.4rem; margin-block-start: 0.75rem; font-size: 0.88rem; font-weight: 700; }
+    .ex-sets-head button { min-height: 40px; padding: 0.25rem 0.6rem; font-size: 0.82rem; }
+    .ex-set-list { display: grid; gap: 0.4rem; margin-block-start: 0.4rem; }
+    .ex-set-row { display: grid; grid-template-columns: 2rem repeat(3, minmax(0, 1fr)) auto; gap: 0.4rem; align-items: end; background: var(--panel-2); padding: 0.4rem 0.5rem; border-radius: 8px; }
+    .ex-set-row .set-lbl { font-size: 0.82rem; color: var(--muted); font-weight: 800; padding-block-end: 0.85rem; }
+    .ex-set-cell { display: flex; flex-direction: column; font-size: 0.72rem; font-weight: 600; color: var(--muted); margin: 0; }
+    .ex-set-cell input { width: 100%; min-height: 44px; margin-block-start: 0.15rem; padding: 0.3rem 0.4rem; font-size: 0.95rem; border-radius: 6px; border: 1px solid #64748b; background: #0d1628; color: var(--text); }
+    .ex-set-actions { display: flex; gap: 0.25rem; }
+    .ex-set-actions button { min-height: 44px; min-width: 44px; padding: 0.2rem 0.45rem; }
+    @media (max-width: 600px) {
+      .ex-set-row { grid-template-columns: 1.5rem repeat(3, minmax(0, 1fr)); padding: 0.4rem; }
+      .ex-set-actions { grid-column: 2 / -1; }
+      .ex-set-actions button { flex: 1; }
+    }
+    .wo-builder-footer { position: sticky; bottom: 0; z-index: 60; background: var(--panel-2); border-top: 1px solid var(--border); margin: 0.85rem -0.85rem -0.85rem; padding: 0.6rem 0.85rem; border-radius: 0 0 10px 10px; box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.35); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+    .wo-builder-footer .btn-row { margin-block-start: 0; }
     .wo-meta { font-size: 0.9rem; color: var(--muted); }
 
     /* Sticky gym HUD: link health, load state, target kg, Gym view toggle, 1-tap Unload */
@@ -273,9 +315,7 @@
     #weight-lock-reason { color: #fde68a; font-weight: 600; }
     .wo-thumb { width: 56px; height: 44px; object-fit: contain; background: #fff; border-radius: 6px; border: 1px solid var(--border); flex: none; }
     .wo-preview-item { display: flex; align-items: center; gap: 0.6rem; margin: 0.25rem 0; }
-    .wo-img-cell { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; min-width: 15rem; }
-    .wo-img-cell input[type="text"] { min-width: 11rem; }
-    .wo-img-up { min-height: 40px; padding: 0.3rem 0.6rem; font-size: 0.85rem; }
+
     .visually-hidden {
       position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
       overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
@@ -457,27 +497,24 @@
           </div>
         </details>
 
-        <div id="wo-builder" hidden style="margin-block-start:1rem;border:1px solid var(--border);border-radius:10px;padding:0.85rem;background:var(--panel-2);">
+        <div id="wo-builder" class="wo-builder-panel" hidden>
           <form id="wo-builder-form" aria-label="Edit workout plan">
             <div class="field">
               <label for="wo-plan-name">Plan name</label>
               <input type="text" id="wo-plan-name" required maxlength="80" value="My workout">
             </div>
-            <p class="hint">One row per set. Consecutive rows with the same exercise name, mode, and image are grouped into sets of one exercise. Images: upload PNG/JPG/GIF/WebP (max 4 MB) or animated SVG (max 2 MB, scripts stripped) — all animate in the player — or paste a filename/URL.</p>
-            <div class="wo-table-wrap">
-              <table class="wo-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Exercise</th><th scope="col">Mode</th><th scope="col">kg/cable</th><th scope="col">Reps</th><th scope="col">Rest s</th><th scope="col">Image / GIF</th><th scope="col">Remove</th>
-                  </tr>
-                </thead>
-                <tbody id="wo-rows-body"></tbody>
-              </table>
+            <div class="btn-row" style="margin-block-start:0;">
+              <button type="button" id="wo-add-ex">+ Add exercise</button>
+              <button type="button" id="wo-add-lr-pair" title="Adds a Left exercise and a mirrored Right twin (rep_source left/right, mirrored artwork)">+ Add L/R pair</button>
             </div>
-            <div class="btn-row">
-              <button type="button" id="wo-add-row">+ Add set row</button>
-              <button type="submit" class="primary">Save plan</button>
-              <button type="button" id="wo-cancel-edit">Cancel</button>
+            <p class="hint">Each card is one exercise with its own sets — cards never merge or split automatically on save. Use <strong>+ Mirrored twin</strong> on a card to create its opposite-side version (swaps L/R naming, flips rep source left↔right and mirrors artwork). Choose artwork from the dropdown or upload PNG/JPG/GIF/WebP (max 4 MB) or animated SVG (max 2 MB, scripts stripped).</p>
+            <div id="wo-ex-cards"></div>
+            <div class="wo-builder-footer">
+              <span id="wo-builder-summary" class="small muted num"></span>
+              <div class="btn-row">
+                <button type="submit" id="wo-save-plan-btn" class="primary big">Save plan</button>
+                <button type="button" id="wo-cancel-edit">Cancel</button>
+              </div>
             </div>
           </form>
         </div>
@@ -1205,6 +1242,7 @@
 
     // ---- Guided workouts ----
     let woOverview = { presets: [], saved: [], history: [] };
+    let woImages = [];
     let woSelectedPlanId = lsGet('innodigym.woPlanId') || null;
     let editingPlanId = null;
     let lastWoSelectSig = '';
@@ -1316,6 +1354,7 @@
         const d = await r.json();
         if (d.workouts) {
           woOverview = d.workouts;
+          if (Array.isArray(d.images)) woImages = d.images;
           renderWoPicker();
           renderWoHistory();
         }
@@ -1406,62 +1445,147 @@
       renderWoPreview();
     });
 
-    function addWoRow(exName, mode, weight, reps, rest, repSource, image, imageMirror) {
-      const tbody = $('wo-rows-body');
-      const tr = document.createElement('tr');
-      tr.className = 'wo-row';
-      tr.dataset.repSource = repSource || 'max';
-      const tdText = (inputType, val, attrs) => {
-        const td = document.createElement('td');
-        const inp = document.createElement('input');
-        inp.type = inputType; inp.value = String(val);
-        Object.entries(attrs || {}).forEach(([k, v]) => inp.setAttribute(k, v));
-        td.appendChild(inp); return { td, inp };
-      };
-      const c1 = tdText('text', exName, { required: '', maxlength: '60', 'aria-label': 'Exercise name' });
-      const tdM = document.createElement('td');
-      const sel = document.createElement('select');
-      ['standard', 'eccentric', 'chain', 'speed'].forEach((m) => {
-        const o = document.createElement('option'); o.value = m; o.textContent = m; sel.appendChild(o);
-      });
-      sel.value = mode; sel.setAttribute('aria-label', 'Mode'); tdM.appendChild(sel);
-      const c3 = tdText('number', weight, { min: '0.5', max: '100', step: '0.5', required: '', 'aria-label': 'Weight kg per cable' });
-      const c4 = tdText('number', reps, { min: '1', max: '100', step: '1', required: '', 'aria-label': 'Target reps' });
-      const c5 = tdText('number', rest, { min: '0', max: '600', step: '5', required: '', 'aria-label': 'Rest seconds' });
-      const tdR = document.createElement('td');
-      const rm = document.createElement('button');
-      rm.type = 'button'; rm.textContent = '✕'; rm.style.minHeight = '40px'; rm.style.padding = '0.3rem 0.6rem';
-      rm.setAttribute('aria-label', 'Remove row');
-      rm.addEventListener('click', () => tr.remove());
-      tdR.appendChild(rm);
+    const MODE_CHOICES = [['standard', 'Standard'], ['eccentric', 'Eccentric'], ['chain', 'Chain / Spring'], ['speed', 'Speed (isokinetic)']];
+    const REP_SOURCE_CHOICES = [
+      ['max', 'Max (higher of L/R)'],
+      ['min', 'Min (lower of L/R)'],
+      ['left', 'Left cable only'],
+      ['right', 'Right cable only'],
+    ];
 
-      const tdImg = document.createElement('td');
-      const wrap = document.createElement('div'); wrap.className = 'wo-img-cell';
-      const thumb = document.createElement('img'); thumb.className = 'wo-thumb'; thumb.alt = ''; thumb.hidden = true;
-      const imgInp = document.createElement('input');
-      imgInp.type = 'text'; imgInp.dataset.kind = 'image'; imgInp.maxLength = 2048;
-      imgInp.placeholder = 'GIF/WebP/SVG or URL'; imgInp.value = image || '';
-      imgInp.setAttribute('aria-label', 'Exercise image filename or URL');
-      const upBtn = document.createElement('button');
-      upBtn.type = 'button'; upBtn.className = 'wo-img-up'; upBtn.textContent = 'Upload';
-      const fileInp = document.createElement('input');
-      fileInp.type = 'file'; fileInp.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg'; fileInp.hidden = true;
-      const mirLbl = document.createElement('label');
-      mirLbl.className = 'inline small'; mirLbl.style.whiteSpace = 'nowrap';
-      mirLbl.title = 'Mirror image horizontally (flips left/right orientation)';
-      const mirChk = document.createElement('input');
-      mirChk.type = 'checkbox'; mirChk.dataset.kind = 'image_mirror'; mirChk.checked = !!imageMirror;
-      mirLbl.append(mirChk, document.createTextNode(' Mirror'));
+    function h(tag, attrs, ...kids) {
+      const e = document.createElement(tag);
+      Object.entries(attrs || {}).forEach(([k, v]) => {
+        if (k === 'value' || k === 'checked' || v == null) return;
+        if (k === 'class') e.className = v;
+        else if (k === 'text') e.textContent = v;
+        else if (k.startsWith('on') && typeof v === 'function') e.addEventListener(k.slice(2), v);
+        else e.setAttribute(k, String(v));
+      });
+      kids.flat().forEach((c) => { if (c != null) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+      if (attrs) {
+        if (attrs.value != null) e.value = attrs.value;
+        if (attrs.checked != null) e.checked = !!attrs.checked;
+      }
+      return e;
+    }
+
+    function makeSelect(choices, value, fieldName) {
+      const sel = h('select', { 'data-ex-field': fieldName });
+      choices.forEach(([v, label]) => sel.appendChild(h('option', { value: v, text: label })));
+      sel.value = value;
+      return sel;
+    }
+
+    function fillImageSelect(sel, currentValue) {
+      const val = currentValue != null ? currentValue : sel.value;
+      sel.textContent = '';
+      sel.appendChild(h('option', { value: '', text: '— No image —' }));
+      const known = new Set(['']);
+      [['uploaded', 'Your uploaded images & animations'], ['bundled', 'Bundled sample images']].forEach(([origin, groupLabel]) => {
+        const items = woImages.filter((im) => im.origin === origin);
+        if (!items.length) return;
+        const og = h('optgroup', { label: groupLabel });
+        items.forEach((im) => {
+          og.appendChild(h('option', { value: im.name, text: im.label, title: im.name }));
+          known.add(im.name);
+        });
+        sel.appendChild(og);
+      });
+      if (val && !known.has(val)) {
+        sel.appendChild(h('option', { value: val, text: 'External / custom: ' + (val.length > 42 ? val.slice(0, 42) + '…' : val), title: val }));
+      }
+      sel.value = val || '';
+    }
+
+    function twinSideName(name, isLeft) {
+      const n = String(name || '').trim();
+      if (/L\s*\(\s*lewa\s*\)/i.test(n)) return n.replace(/L\s*\(\s*lewa\s*\)/i, isLeft ? 'L (lewa)' : 'P (prawa)');
+      if (/P\s*\(\s*prawa\s*\)/i.test(n)) return n.replace(/P\s*\(\s*prawa\s*\)/i, isLeft ? 'L (lewa)' : 'P (prawa)');
+      if (/\(\s*(?:lewa|L)\s*\)/i.test(n)) return n.replace(/\(\s*(?:lewa|L)\s*\)/i, isLeft ? '(lewa)' : '(prawa)');
+      if (/\(\s*(?:prawa|P|R)\s*\)/i.test(n)) return n.replace(/\(\s*(?:prawa|P|R)\s*\)/i, isLeft ? '(lewa)' : '(prawa)');
+      if (/\s+Left$/i.test(n)) return n.replace(/\s+Left$/i, isLeft ? ' Left' : ' Right');
+      if (/\s+Right$/i.test(n)) return n.replace(/\s+Right$/i, isLeft ? ' Left' : ' Right');
+      if (/\s+L$/i.test(n)) return n.replace(/\s+L$/i, isLeft ? ' L' : ' R');
+      if (/\s+[RP]$/i.test(n)) return n.replace(/\s+[RP]$/i, isLeft ? ' L' : ' R');
+      return `${n} ${isLeft ? 'L' : 'R'}`;
+    }
+
+    function makeTwinData(ex) {
+      const src = ex.rep_source || 'max';
+      const targetIsLeft = src === 'right';
+      return {
+        name: twinSideName(ex.name, targetIsLeft),
+        mode: ex.mode || 'standard',
+        rep_source: src === 'left' ? 'right' : (src === 'right' ? 'left' : src),
+        rest_s: ex.rest_s || 60,
+        image_mirror: !ex.image_mirror,
+        ...(ex.image ? { image: ex.image } : {}),
+        sets: (ex.sets || []).map((s) => ({ weight_kg: s.weight_kg, reps: s.reps, rest_s: s.rest_s })),
+      };
+    }
+
+    function allBuilderCards() { return [...document.querySelectorAll('#wo-ex-cards .ex-card')]; }
+
+    function makeSetRow(s, cardEl) {
+      const numInput = (field, val, min, max, step) => h('label', { class: 'ex-set-cell' },
+        h('span', { text: field === 'weight_kg' ? 'kg/cable' : field === 'reps' ? 'Reps' : 'Rest s' }),
+        h('input', { type: 'number', min: String(min), max: String(max), step: String(step), required: '', value: val, 'data-set-field': field })
+      );
+      const row = h('div', { class: 'ex-set-row' },
+        h('span', { class: 'set-lbl', text: '#' }),
+        numInput('weight_kg', s.weight_kg ?? 5, 0.5, 100, 0.5),
+        numInput('reps', s.reps ?? 8, 1, 100, 1),
+        numInput('rest_s', s.rest_s ?? 60, 0, 600, 1),
+        h('div', { class: 'ex-set-actions' },
+          h('button', { type: 'button', text: '⧉', title: 'Duplicate this set', 'aria-label': 'Duplicate set', 'data-set-act': 'dup' }),
+          h('button', { type: 'button', text: '✕', title: 'Remove set', 'aria-label': 'Remove set', 'data-set-act': 'del' })
+        )
+      );
+      row.querySelector('[data-set-act="dup"]').addEventListener('click', () => {
+        if (cardEl.querySelectorAll('.ex-set-row').length >= 30) { announce('Maximum 30 sets per exercise.', 'error'); return; }
+        const cur = {};
+        row.querySelectorAll('[data-set-field]').forEach((inp) => { cur[inp.dataset.setField] = Number(inp.value); });
+        const copy = makeSetRow(cur, cardEl);
+        row.after(copy);
+        refreshBuilderMeta();
+      });
+      row.querySelector('[data-set-act="del"]').addEventListener('click', () => {
+        if (cardEl.querySelectorAll('.ex-set-row').length <= 1) return;
+        row.remove();
+        refreshBuilderMeta();
+      });
+      return row;
+    }
+
+    function makeExerciseCard(ex) {
+      const nameInp = h('input', { type: 'text', required: '', maxlength: '60', value: ex.name || '', 'aria-label': 'Exercise name', 'data-ex-field': 'name' });
+      const modeSel = makeSelect(MODE_CHOICES, ex.mode || 'standard', 'mode');
+      const repSel = makeSelect(REP_SOURCE_CHOICES, ex.rep_source || 'max', 'rep_source');
+      const imgSel = h('select', { 'data-ex-field': 'image', 'aria-label': 'Exercise artwork' });
+      fillImageSelect(imgSel, ex.image || '');
+
+      const thumbBox = h('div', { class: 'ex-thumb-box' });
+      const thumb = h('img', { class: 'ex-thumb-lg', alt: '' });
+      thumb.addEventListener('error', () => { thumbBox.hidden = true; });
+      thumbBox.appendChild(thumb);
+      const imgLabel = h('span', { class: 'ex-img-name' });
+      const mirChk = h('input', { type: 'checkbox', 'data-ex-field': 'image_mirror', checked: !!ex.image_mirror, title: 'Flip artwork left/right horizontally (animation keeps playing)' });
+      const fileInp = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg', hidden: '' });
+
       const syncThumb = () => {
-        const u = resolveImageUrl(imgInp.value);
-        thumb.hidden = !u;
+        const val = imgSel.value;
+        const u = resolveImageUrl(val);
+        thumbBox.hidden = !u;
         thumb.style.transform = mirChk.checked ? 'scaleX(-1)' : '';
         if (u && thumb.dataset.u !== u) { thumb.dataset.u = u; thumb.src = u; }
         if (!u) { thumb.dataset.u = ''; thumb.removeAttribute('src'); }
+        imgLabel.textContent = val ? (woImages.find((im) => im.name === val) || {}).label || val : 'No artwork selected';
       };
+      imgSel.addEventListener('change', syncThumb);
       mirChk.addEventListener('change', syncThumb);
-      thumb.addEventListener('error', () => { thumb.hidden = true; });
-      imgInp.addEventListener('input', syncThumb);
+
+      const upBtn = h('button', { type: 'button', text: 'Upload' });
       upBtn.addEventListener('click', () => fileInp.click());
       fileInp.addEventListener('change', async () => {
         const f = fileInp.files && fileInp.files[0];
@@ -1475,36 +1599,187 @@
           });
           const d = await r.json().catch(() => ({}));
           if (!r.ok || !d.ok) throw new Error(d.error || `Upload failed (${r.status})`);
-          imgInp.value = d.name;
+          if (!woImages.some((im) => im.name === d.name)) {
+            woImages.unshift({ name: d.name, origin: 'uploaded', label: `New upload (${(d.name.split('.').pop() || '').toUpperCase()})`, url: 'api/images/' + d.name });
+          }
+          document.querySelectorAll('#wo-ex-cards select[data-ex-field="image"]').forEach((s) => fillImageSelect(s, s.value));
+          imgSel.value = d.name;
           syncThumb();
           announce('Image uploaded — Save plan to keep it.', 'success');
         } catch (err) { announce(err.message, 'error'); }
         finally { upBtn.disabled = false; upBtn.textContent = 'Upload'; fileInp.value = ''; }
       });
-      syncThumb();
-      wrap.append(thumb, imgInp, upBtn, mirLbl, fileInp);
-      tdImg.appendChild(wrap);
 
-      tr.append(c1.td, tdM, c3.td, c4.td, c5.td, tdImg, tdR);
-      tbody.appendChild(tr);
-      c1.inp.dataset.kind = 'name'; sel.dataset.kind = 'mode';
-      c3.inp.dataset.kind = 'weight'; c4.inp.dataset.kind = 'reps'; c5.inp.dataset.kind = 'rest';
+      const urlBtn = h('button', { type: 'button', text: 'URL…', title: 'Use an external https:// image URL instead of a local file' });
+      urlBtn.addEventListener('click', () => {
+        const v = window.prompt('Image URL (https://… — leave blank for no image):', /^https?:\/\//i.test(imgSel.value) ? imgSel.value : 'https://');
+        if (v === null) return;
+        const clean = v.trim();
+        fillImageSelect(imgSel, clean);
+        syncThumb();
+      });
+
+      const cardEl = h('div', { class: 'ex-card' },
+        h('div', { class: 'ex-card-head' },
+          h('span', { class: 'ex-num', text: '1.' }),
+          nameInp,
+          h('div', { class: 'ex-head-actions' },
+            h('button', { type: 'button', text: '↑', title: 'Move exercise up', 'aria-label': 'Move exercise up', 'data-ex-act': 'up' }),
+            h('button', { type: 'button', text: '↓', title: 'Move exercise down', 'aria-label': 'Move exercise down', 'data-ex-act': 'down' }),
+            h('button', { type: 'button', text: 'Duplicate', title: 'Duplicate exercise', 'data-ex-act': 'dup' }),
+            h('button', { type: 'button', text: 'Remove', title: 'Remove exercise from this draft (only applied when you Save)', 'data-ex-act': 'remove' })
+          )
+        ),
+        h('div', { class: 'ex-fields' },
+          h('label', { class: 'ex-field-lbl' }, h('span', { text: 'Resistance mode' }), modeSel),
+          h('label', { class: 'ex-field-lbl' }, h('span', { text: 'Count reps from' }), repSel)
+        ),
+        h('div', { class: 'ex-img-row' },
+          thumbBox,
+          h('div', { class: 'ex-img-controls' },
+            h('label', { class: 'ex-field-lbl' }, h('span', { text: 'Artwork / animation' }), imgSel),
+            h('div', { class: 'ex-img-btns' },
+              upBtn, urlBtn,
+              h('label', { class: 'inline small', style: 'cursor:pointer;' }, mirChk, h('span', { text: 'Mirror' })),
+              fileInp
+            ),
+            imgLabel
+          )
+        ),
+        h('div', { class: 'ex-card-footer' },
+          h('button', { type: 'button', text: '+ Mirrored twin', title: 'Insert opposite-side twin after this exercise (swaps L/R naming, flips rep_source left↔right, mirrors artwork)', style: 'border-color:var(--accent);', 'data-ex-act': 'twin' }),
+          h('button', { type: 'button', text: '+ Add set', 'data-ex-act': 'addset' })
+        ),
+        h('div', { class: 'ex-sets-head' },
+          h('span', { text: 'Sets (kg/cable · reps · rest s)' }),
+          h('button', { type: 'button', text: 'Set all = #1', title: 'Copy set 1 weight, reps and rest to every set in this exercise', 'data-ex-act': 'fillsets' })
+        )
+      );
+
+      const list = h('div', { class: 'ex-set-list' });
+      (ex.sets && ex.sets.length ? ex.sets : [{ weight_kg: 5, reps: 8, rest_s: 60 }]).forEach((s) => list.appendChild(makeSetRow(s, cardEl)));
+      cardEl.appendChild(list);
+
+      const canAddCard = () => {
+        if (allBuilderCards().length >= 30) { announce('Maximum 30 exercises per plan.', 'error'); return false; }
+        return true;
+      };
+      cardEl.querySelector('[data-ex-act="up"]').addEventListener('click', () => {
+        if (cardEl.previousElementSibling) { cardEl.previousElementSibling.before(cardEl); refreshBuilderMeta(); }
+      });
+      cardEl.querySelector('[data-ex-act="down"]').addEventListener('click', () => {
+        if (cardEl.nextElementSibling) { cardEl.nextElementSibling.after(cardEl); refreshBuilderMeta(); }
+      });
+      cardEl.querySelector('[data-ex-act="dup"]').addEventListener('click', () => {
+        if (!canAddCard()) return;
+        const copy = makeExerciseCard(readCard(cardEl));
+        cardEl.after(copy);
+        refreshBuilderMeta();
+      });
+      cardEl.querySelector('[data-ex-act="remove"]').addEventListener('click', () => {
+        if (allBuilderCards().length <= 1) { announce('A plan needs at least one exercise (or Cancel to discard).', 'error'); return; }
+        cardEl.remove();
+        refreshBuilderMeta();
+      });
+      cardEl.querySelector('[data-ex-act="twin"]').addEventListener('click', () => {
+        if (!canAddCard()) return;
+        const twin = makeExerciseCard(makeTwinData(readCard(cardEl)));
+        cardEl.after(twin);
+        refreshBuilderMeta();
+      });
+      cardEl.querySelector('[data-ex-act="addset"]').addEventListener('click', () => {
+        const rows = cardEl.querySelectorAll('.ex-set-row');
+        if (rows.length >= 30) { announce('Maximum 30 sets per exercise.', 'error'); return; }
+        const first = {};
+        cardEl.querySelector('.ex-set-row').querySelectorAll('[data-set-field]').forEach((inp) => { first[inp.dataset.setField] = Number(inp.value); });
+        list.appendChild(makeSetRow(first, cardEl));
+        refreshBuilderMeta();
+      });
+      cardEl.querySelector('[data-ex-act="fillsets"]').addEventListener('click', () => {
+        const first = cardEl.querySelector('.ex-set-row');
+        if (!first) return;
+        const vals = {};
+        first.querySelectorAll('[data-set-field]').forEach((inp) => { vals[inp.dataset.setField] = inp.value; });
+        cardEl.querySelectorAll('.ex-set-row').forEach((r) => {
+          r.querySelectorAll('[data-set-field]').forEach((inp) => { inp.value = vals[inp.dataset.setField]; });
+        });
+        announce('All sets updated to match set 1 (Save plan to keep).', 'success');
+      });
+
+      syncThumb();
+      return cardEl;
+    }
+
+    function readCard(cardEl) {
+      const f = (k) => cardEl.querySelector(`[data-ex-field="${k}"]`);
+      const sets = [...cardEl.querySelectorAll('.ex-set-row')].map((row) => ({
+        weight_kg: Number(row.querySelector('[data-set-field="weight_kg"]').value),
+        reps: Number(row.querySelector('[data-set-field="reps"]').value),
+        rest_s: Number(row.querySelector('[data-set-field="rest_s"]').value),
+      }));
+      const out = {
+        name: f('name').value.trim(),
+        mode: f('mode').value,
+        rep_source: f('rep_source').value || 'max',
+        rest_s: sets.length ? sets[0].rest_s : 60,
+        sets,
+      };
+      const image = String(f('image').value || '').trim();
+      if (image) out.image = image;
+      if (f('image_mirror').checked) out.image_mirror = true;
+      return out;
+    }
+
+    function refreshBuilderMeta() {
+      const cards = allBuilderCards();
+      let totalSets = 0;
+      cards.forEach((c, i) => {
+        c.querySelector('.ex-num').textContent = `${i + 1}.`;
+        c.querySelector('[data-ex-act="up"]').disabled = i === 0;
+        c.querySelector('[data-ex-act="down"]').disabled = i === cards.length - 1;
+        const rows = [...c.querySelectorAll('.ex-set-row')];
+        totalSets += rows.length;
+        rows.forEach((r, j) => {
+          r.querySelector('.set-lbl').textContent = `#${j + 1}`;
+          r.querySelector('[data-set-act="del"]').disabled = rows.length <= 1;
+        });
+      });
+      $('wo-builder-summary').textContent = `${cards.length} exercise${cards.length === 1 ? '' : 's'} · ${totalSets} sets`;
+    }
+
+    function defaultExercise(name, weight, reps, restS, setsCount, repSource) {
+      return {
+        name: name || 'New exercise',
+        mode: 'standard',
+        rep_source: repSource || 'max',
+        rest_s: restS,
+        sets: Array.from({ length: setsCount || 3 }, () => ({ weight_kg: weight, reps, rest_s: restS })),
+      };
     }
 
     function openWoBuilder(plan) {
       editingPlanId = plan ? plan.id : null;
       $('wo-plan-name').value = plan ? plan.name : 'My workout';
-      const tbody = $('wo-rows-body');
-      tbody.textContent = '';
-      if (plan) {
-        plan.exercises.forEach((ex) => ex.sets.forEach((s) => addWoRow(ex.name, ex.mode, s.weight_kg, s.reps, s.rest_s, ex.rep_source || 'max', ex.image || '', !!ex.image_mirror)));
-      } else {
-        addWoRow('Chest Press', 'standard', 5, 8, 60);
-        addWoRow('Chest Press', 'standard', 5, 8, 60);
-        addWoRow('Chest Press', 'standard', 5, 8, 60);
-        addWoRow('Row', 'standard', 5, 10, 60);
-      }
+      const container = $('wo-ex-cards');
+      container.textContent = '';
+      const list = plan ? plan.exercises : [
+        defaultExercise('Chest Press', 5, 8, 60, 3, 'max'),
+        defaultExercise('Row', 5, 10, 60, 3, 'max'),
+      ];
+      list.forEach((ex) => {
+        container.appendChild(makeExerciseCard({
+          name: ex.name,
+          mode: ex.mode || 'standard',
+          rep_source: ex.rep_source || 'max',
+          rest_s: ex.rest_s || 60,
+          image: ex.image || '',
+          image_mirror: !!ex.image_mirror,
+          sets: (ex.sets || []).map((s) => ({ ...s })),
+        }));
+      });
+      refreshBuilderMeta();
       $('wo-builder').hidden = false;
+      $('wo-builder').scrollIntoView({ behavior: 'smooth', block: 'start' });
       $('wo-plan-name').focus();
     }
 
@@ -1516,32 +1791,31 @@
       if (clone.builtin) { clone.id = undefined; clone.name = clone.name.replace(/ \(.*?\)$/, '') + ' (copy)'; delete clone.builtin; }
       openWoBuilder(clone);
     });
-    $('wo-add-row').addEventListener('click', () => addWoRow('Exercise', 'standard', 5, 8, 60));
+    $('wo-add-ex').addEventListener('click', () => {
+      if (allBuilderCards().length >= 30) { announce('Maximum 30 exercises per plan.', 'error'); return; }
+      const card = makeExerciseCard(defaultExercise('New exercise', 5, 8, 60, 3, 'max'));
+      $('wo-ex-cards').appendChild(card);
+      refreshBuilderMeta();
+      card.querySelector('[data-ex-field="name"]').focus();
+    });
+    $('wo-add-lr-pair').addEventListener('click', () => {
+      if (allBuilderCards().length > 28) { announce('Adding an L/R pair would exceed 30 exercises.', 'error'); return; }
+      const l = defaultExercise('New exercise L', 5, 8, 60, 3, 'left');
+      l.image_mirror = false;
+      const r = makeTwinData(l);
+      const container = $('wo-ex-cards');
+      container.appendChild(makeExerciseCard(l));
+      container.appendChild(makeExerciseCard(r));
+      refreshBuilderMeta();
+    });
     $('wo-cancel-edit').addEventListener('click', () => { $('wo-builder').hidden = true; });
 
     $('wo-builder-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const rows = [...document.querySelectorAll('#wo-rows-body tr.wo-row')];
-      if (!rows.length) { announce('Add at least one set row.', 'error'); return; }
-      const exercises = [];
-      for (const tr of rows) {
-        const vals = {};
-        tr.querySelectorAll('input[data-kind], select[data-kind]').forEach((el) => { vals[el.dataset.kind] = el.type === 'checkbox' ? el.checked : el.value; });
-        const name = String(vals.name || '').trim();
-        if (!name) { announce('Every row needs an exercise name.', 'error'); return; }
-        const s = { weight_kg: Number(vals.weight), reps: Number(vals.reps), rest_s: Number(vals.rest) };
-        const image = String(vals.image || '').trim();
-        const repSource = tr.dataset.repSource || 'max';
-        const mirror = !!vals.image_mirror;
-        const last = exercises[exercises.length - 1];
-        if (last && last.name === name && last.mode === vals.mode && (last.image || '') === image && (last.rep_source || 'max') === repSource && !!last.image_mirror === mirror) last.sets.push(s);
-        else {
-          const exObj = { name, mode: vals.mode, rep_source: repSource, sets: [s] };
-          if (image) exObj.image = image;
-          if (mirror) exObj.image_mirror = true;
-          exercises.push(exObj);
-        }
-      }
+      if (!$('wo-builder-form').reportValidity()) return;
+      const cards = allBuilderCards();
+      if (!cards.length) { announce('Add at least one exercise.', 'error'); return; }
+      const exercises = cards.map(readCard);
       const plan = { name: $('wo-plan-name').value.trim(), exercises };
       if (editingPlanId && !(allPlans().find((x) => x.id === editingPlanId) || {}).builtin) plan.id = editingPlanId;
       try {

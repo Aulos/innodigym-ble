@@ -163,6 +163,26 @@ class ImageHttpTests(unittest.IsolatedAsyncioTestCase):
         stored = Path(self.tmp.name) / "images" / d["name"]
         self.assertEqual(stored.read_bytes(), GIF_2FRAME)
 
+    async def test_workouts_overview_lists_bundled_and_uploaded_images(self):
+        r = await self.client.get("/api/workouts")
+        d = await r.json()
+        self.assertEqual(r.status, 200)
+        bundled = [x for x in d["images"] if x["origin"] == "bundled"]
+        self.assertGreaterEqual(len(bundled), 5)
+        self.assertTrue(all(x["name"] and x["label"] and x["url"].startswith("api/images/") for x in bundled))
+
+        up = await self.client.post("/api/images/upload", data=GIF_2FRAME, headers={"Content-Type": "image/gif"})
+        up_name = (await up.json())["name"]
+        plan = {"name": "Img plan", "exercises": [{"name": "My Move", "image": up_name, "sets": [{"weight_kg": 5, "reps": 5}]}]}
+        sr = await self.client.post("/api/workouts/save", json={"plan": plan})
+        self.assertEqual(sr.status, 200)
+
+        r2 = await self.client.get("/api/workouts")
+        d2 = await r2.json()
+        ups = [x for x in d2["images"] if x["origin"] == "uploaded" and x["name"] == up_name]
+        self.assertEqual(len(ups), 1)
+        self.assertIn("My Move", ups[0]["label"])
+
     async def test_upload_json_base64_and_mime_from_magic_bytes(self):
         # Claim image/gif but send PNG bytes -> sniffed and stored as .png
         r = await self.client.post(

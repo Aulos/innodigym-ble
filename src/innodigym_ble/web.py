@@ -867,7 +867,7 @@ async def handle_load(request: web.Request) -> web.Response:
 
 async def handle_workouts_overview(request: web.Request) -> web.Response:
     bridge: GymBridge = request.app[BRIDGE_KEY]
-    return _ok(bridge, workouts=bridge.workouts.overview(history_limit=15))
+    return _ok(bridge, workouts=bridge.workouts.overview(history_limit=15), images=list_available_images(bridge))
 
 
 async def handle_workouts_save(request: web.Request) -> web.Response:
@@ -1174,6 +1174,43 @@ def _safe_image_path(base: Path, name: str) -> Optional[Path]:
 def find_image_file(bridge: "GymBridge", name: str) -> Optional[Path]:
     user_dir = Path(bridge.workouts.data_dir) / "images"
     return _safe_image_path(user_dir, name) or _safe_image_path(BUNDLED_IMAGES_DIR, name)
+
+
+def list_available_images(bridge: "GymBridge") -> List[Dict[str, str]]:
+    """List uploaded and bundled exercise images with friendly picker labels (uploaded first)."""
+    user_dir = Path(bridge.workouts.data_dir) / "images"
+
+    used_by: Dict[str, List[str]] = {}
+    ov = bridge.workouts.overview(history_limit=1)
+    for plan in list(ov.get("saved", [])) + list(ov.get("presets", [])):
+        for ex in plan.get("exercises", []):
+            ref = ex.get("image")
+            if isinstance(ref, str) and IMAGE_NAME_RE.match(ref):
+                names = used_by.setdefault(ref, [])
+                if ex["name"] not in names:
+                    names.append(ex["name"])
+
+    out: List[Dict[str, str]] = []
+    for origin, folder in (("uploaded", user_dir), ("bundled", BUNDLED_IMAGES_DIR)):
+        if not folder.is_dir():
+            continue
+        for p in sorted(folder.iterdir(), key=lambda x: x.name.lower()):
+            if not p.is_file() or p.suffix.lower() not in _IMAGE_MIMES:
+                continue
+            if not IMAGE_NAME_RE.match(p.name) or p.name.startswith(".") or ".." in p.name:
+                continue
+            ext_label = p.suffix.lower().lstrip(".")
+            if origin == "bundled":
+                label = f"{p.stem.replace('wcs_', '').replace('_', ' ').title()} ({ext_label})"
+            else:
+                who = used_by.get(p.name) or []
+                if who:
+                    extra = f" +{len(who) - 1}" if len(who) > 1 else ""
+                    label = f"{who[0]}{extra} ({ext_label})"
+                else:
+                    label = f"Uploaded {p.name[:8]}… ({ext_label})"
+            out.append({"name": p.name, "origin": origin, "label": label, "url": f"api/images/{p.name}"})
+    return out
 
 
 async def handle_image_get(request: web.Request) -> web.Response:
