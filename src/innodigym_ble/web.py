@@ -648,7 +648,8 @@ def main(argv: Optional[list] = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     app = create_app(bridge)
     print(f"Innodigym web UI listening on http://{args.host}:{args.port}  (allow_load={args.allow_load})")
-    web.run_app(app, host=args.host, port=args.port, print=None)
+    # Bound graceful shutdown so open SSE streams from browsers don't stall exit (and BLE release).
+    web.run_app(app, host=args.host, port=args.port, print=None, shutdown_timeout=2.0)
 
 
 if __name__ == "__main__":
