@@ -44,6 +44,27 @@ innodigym-ble unload -n "P1 Plus"
 python -m innodigym_ble --help
 ```
 
+## Web UI (live telemetry + controls)
+Optional extra (`aiohttp`); installs the `innodigym-web` command:
+
+```bash
+pip install -e ".[web]"
+
+# Auto-connect to your machine on startup (or omit --address and Scan/Connect in the page):
+innodigym-web --address 57:4C:54:32:69:C2
+# Open http://127.0.0.1:8080
+```
+
+What it does:
+- Streams live `09 04` telemetry (~0.3 s cadence) to the browser over Server-Sent Events: load state (`IDLE`/`LOADED`), mode, left/right force + target weights, reps, position, velocity, a 30-second force sparkline (with accessible summary + recent-samples table), and an event log (ACKs and `0C 09` handle-button events).
+- **Set Weight & Mode** (`standard`, `eccentric`, `chain`, `speed`) via `set_weight()` while **unloaded**, using machine-reported min/max limits.
+- **Unload / Stop Resistance** (`05 02`) button, also sent best-effort on disconnect or server shutdown.
+- **Buzzer volume** control (`0C 0D vv` + `0C 0B` readback, levels 0–10, 0 = mute).
+- **Loading resistance** is done with the **physical handle button** by default. If you want to bench-test remote Load (`05 04`), start with `--allow-load` — the UI then shows a separate confirmation-gated Load button (requires both server flag and explicit confirmation in the request).
+
+Flags: `--port 8080`, `--host 127.0.0.1` (defaults to localhost only), `-a/--address`, `-n/--name-hint`, `--interval 0.3`, `--allow-load`, `--force-limits`, `--hard-max-kg 75`.
+Non-GET requests are protected against cross-site CSRF (`Origin` / `Sec-Fetch-Site` checks).
+
 ## Library usage
 ```python
 import asyncio
@@ -79,6 +100,8 @@ To use a callback API, set `c.on_telemetry`, `c.on_button_event`, `c.on_ack`, or
 ## Run tests (no BLE hardware required)
 ```bash
 PYTHONPATH=src python -m unittest discover -s tests -v
+# or, inside the .venv with the web extra installed (also runs tests/test_web.py):
+.venv/bin/python -m unittest discover -s tests -v
 ```
 
 ## Linux BlueZ troubleshooting

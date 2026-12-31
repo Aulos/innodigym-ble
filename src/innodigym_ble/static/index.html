@@ -1,0 +1,874 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Innodigym P1 — Live Control</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1220;
+      --panel: #131d31;
+      --panel-2: #1a2740;
+      --border: #2c3d5e;
+      --text: #e8eef8;
+      --muted: #a8b8d0;
+      --accent: #38bdf8;
+      --ok: #4ade80;
+      --warn: #fbbf24;
+      --danger-bg: #dc2626;
+      --danger-text: #ffffff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+    }
+    .skip-link {
+      position: absolute;
+      inset-inline-start: 0.5rem;
+      inset-block-start: -4rem;
+      background: var(--accent);
+      color: #082f49;
+      padding: 0.5rem 1rem;
+      z-index: 10;
+      font-weight: 700;
+    }
+    .skip-link:focus { inset-block-start: 0.5rem; }
+    a { color: var(--accent); }
+    header, main, footer { max-width: 1100px; margin-inline: auto; padding-inline: 1rem; }
+    header { padding-block: 1.25rem 0.5rem; }
+    .header-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
+    h1 { font-size: 1.6rem; margin: 0; letter-spacing: -0.01em; }
+    h2 { font-size: 1.15rem; margin-block: 0 0.75rem; }
+    p { margin-block: 0.4rem; }
+    .sub { color: var(--muted); margin-block-start: 0.25rem; font-size: 0.95rem; }
+    main { padding-block-end: 2rem; display: grid; gap: 1rem; }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.15rem;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.3rem 0.75rem;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .badge.ok { border-color: var(--ok); color: var(--ok); }
+    .badge.warn { border-color: var(--warn); color: var(--warn); }
+    .badge.err { border-color: var(--danger-bg); color: #fca5a5; }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-block-end: 0.85rem; }
+    .muted { color: var(--muted); }
+    .small { font-size: 0.9rem; }
+    .num { font-variant-numeric: tabular-nums; }
+
+    #banner {
+      border-radius: 8px;
+      padding: 0.65rem 0.9rem;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+    }
+    #banner[hidden] { display: none; }
+    #banner.error { border-color: #f87171; background: #3b1219; color: #fecaca; }
+    #banner.success { border-color: var(--ok); background: #0f2e22; color: #bbf7d0; }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr; gap: 1rem; }
+    @media (min-width: 900px) { .grid-2 { grid-template-columns: 1fr 1fr; } }
+
+    form { margin: 0; }
+    label { display: block; font-weight: 600; margin-block-end: 0.25rem; }
+    label.inline { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 500; margin-block-end: 0; }
+    input, select, button {
+      font: inherit;
+      font-size: max(1rem, 1em);
+    }
+    input[type="text"], input[type="number"], select {
+      width: 100%;
+      min-height: 48px;
+      padding: 0.6rem 0.75rem;
+      border-radius: 8px;
+      border: 1.5px solid #64748b;
+      background: #0d1628;
+      color: var(--text);
+    }
+    input:user-invalid { border-color: #f87171; border-width: 2px; }
+    input[aria-invalid="true"] { border-color: #f87171; }
+    input[type="radio"], input[type="checkbox"] {
+      width: 1.25rem; height: 1.25rem;
+      accent-color: var(--accent);
+      flex-shrink: 0;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      min-height: 48px;
+      cursor: pointer;
+    }
+    progress {
+      width: 100%;
+      height: 10px;
+      accent-color: var(--accent);
+      margin-block-start: 0.35rem;
+    }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+    button {
+      min-height: 48px;
+      padding: 0.6rem 1.1rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.primary { background: #0369a1; border-color: #0ea5e9; color: #ffffff; }
+    button.danger { background: var(--danger-bg); border-color: #ef4444; color: var(--danger-text); font-weight: 700; }
+    button.big { min-height: 56px; font-size: 1.05rem; }
+
+    .btn-row { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-block-start: 0.75rem; align-items: center; }
+    .field { margin-block-end: 0.9rem; }
+    .hint { color: var(--muted); font-size: 0.9rem; margin-block-start: 0.25rem; }
+    fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 0 0 0.9rem; padding: 0.65rem 0.9rem 0.8rem; }
+    legend { font-weight: 600; padding-inline: 0.35rem; }
+    .radio-grid { display: flex; flex-wrap: wrap; gap: 0.6rem 1.25rem; }
+    .radio-grid label { padding-block: 0.5rem; margin-block: -0.5rem; }
+
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 0.75rem; }
+    .metric { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 0.75rem 0.85rem; }
+    .metric dt { color: var(--muted); font-size: 0.85rem; font-weight: 600; }
+    .metric dd { margin: 0.15rem 0 0; font-size: 1.75rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+    .metric dd .unit { font-size: 0.95rem; font-weight: 500; color: var(--muted); }
+    .metric.wide { grid-column: span 2; }
+
+    .callout {
+      border-inline-start: 4px solid var(--warn);
+      background: #2a230c;
+      color: #fde68a;
+      padding: 0.6rem 0.85rem;
+      border-radius: 0 8px 8px 0;
+      margin-block-end: 0.9rem;
+      font-size: 0.95rem;
+    }
+    .load-callout { border-inline-start-color: var(--danger-bg); background: #331114; color: #fecaca; }
+
+    figure { margin: 1rem 0 0; }
+    figcaption { color: var(--muted); font-size: 0.9rem; margin-block-start: 0.4rem; }
+    canvas { width: 100%; height: 190px; display: block; background: #0d1628; border: 1px solid var(--border); border-radius: 8px; }
+    .swatch { display: inline-block; width: 1.4rem; border-top: 3px solid currentColor; vertical-align: middle; margin-inline-end: 0.25rem; }
+    .swatch.dashed { border-top-style: dashed; }
+
+    ul.scan-list, ol.event-log { list-style: none; padding: 0; margin: 0.75rem 0 0; display: grid; gap: 0.5rem; }
+    ul.scan-list li {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 0.5rem; background: var(--panel-2); padding: 0.55rem 0.75rem; border-radius: 8px;
+    }
+    ol.event-log { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.86rem; color: var(--muted); max-height: 220px; overflow-y: auto; }
+    ol.event-log time { color: var(--accent); margin-inline-end: 0.5rem; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; }
+    .visually-hidden {
+      position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+      overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+    }
+    table { border-collapse: collapse; width: 100%; margin-block-start: 0.5rem; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+    th, td { text-align: end; padding: 0.35rem 0.5rem; border-block-end: 1px solid var(--border); }
+    th:first-child, td:first-child { text-align: start; }
+    details { margin-block-start: 0.6rem; }
+    summary { cursor: pointer; color: var(--accent); min-height: 48px; display: flex; align-items: center; }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to controls</a>
+  <!-- Single polite announcer for discrete action results/errors only (never live telemetry). -->
+  <div id="announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <header>
+    <div class="header-row">
+      <div>
+        <h1>Innodigym Live Control</h1>
+        <p class="sub" id="device-subtitle">P1 series · BLE via BlueZ · weights are per cable</p>
+      </div>
+      <span id="conn-badge" class="badge">● Disconnected</span>
+    </div>
+  </header>
+
+  <main id="main">
+    <div id="banner" hidden></div>
+
+    <section aria-labelledby="conn-h">
+      <h2 id="conn-h">1. Connection</h2>
+      <form id="connect-form" action="/api/connect" method="post" aria-labelledby="conn-h">
+        <div class="field">
+          <label for="address">Device BLE address (leave blank to auto-find a unique machine)</label>
+          <input type="text" id="address" name="address" autocomplete="off" autocorrect="off"
+                 autocapitalize="none" spellcheck="false" enterkeyhint="go"
+                 placeholder="e.g. 57:4C:54:32:69:C2" aria-describedby="conn-hint">
+          <p id="conn-hint" class="hint">Tip: click Scan to list nearby Innodigym machines, then click Connect on one.</p>
+        </div>
+        <div class="btn-row">
+          <button type="submit" id="connect-btn" class="primary">Connect</button>
+          <button type="button" id="scan-btn">Scan nearby (5s)</button>
+          <button type="button" id="disconnect-btn" disabled>Disconnect</button>
+        </div>
+      </form>
+      <p class="small muted num" id="device-meta" style="margin-block-start:0.75rem;">Not connected.</p>
+      <ul id="scan-results" class="scan-list" aria-label="Discovered devices"></ul>
+    </section>
+
+    <section aria-labelledby="tel-h">
+      <h2 id="tel-h">2. Live Telemetry</h2>
+      <div class="badge-row">
+        <span id="load-badge" class="badge">○ Unknown load state</span>
+        <span id="mode-badge" class="badge">Mode: —</span>
+        <span id="freshness" class="small muted num">No telemetry yet</span>
+      </div>
+
+      <dl class="metrics">
+        <div class="metric">
+          <dt>Force Left</dt>
+          <dd><span id="m-force-l">—</span> <span class="unit">kg</span></dd>
+          <progress id="bar-force-l" max="45" value="0" aria-label="Left cable force"></progress>
+        </div>
+        <div class="metric">
+          <dt>Force Right</dt>
+          <dd><span id="m-force-r">—</span> <span class="unit">kg</span></dd>
+          <progress id="bar-force-r" max="45" value="0" aria-label="Right cable force"></progress>
+        </div>
+        <div class="metric">
+          <dt>Set Weight L / R</dt>
+          <dd><span id="m-set">—</span> <span class="unit">kg</span></dd>
+        </div>
+        <div class="metric">
+          <dt>Reps L / R</dt>
+          <dd><span id="m-reps">—</span></dd>
+        </div>
+        <div class="metric">
+          <dt>Position L / R</dt>
+          <dd><span id="m-pos">—</span></dd>
+        </div>
+        <div class="metric">
+          <dt>Velocity</dt>
+          <dd><span id="m-vel">—</span></dd>
+        </div>
+      </dl>
+
+      <figure>
+        <canvas id="chart" role="img"
+                aria-describedby="chart-summary"
+                aria-label="Live force chart: left and right cable force in kilograms over the last 30 seconds"></canvas>
+        <figcaption>
+          Last 30 seconds &nbsp;
+          <span class="swatch" style="color:#60a5fa"></span>Left force (solid) &nbsp;
+          <span class="swatch" style="color:#fbbf24"></span>Right force (solid) &nbsp;
+          <span class="swatch dashed" style="color:#93c5fd"></span>Target weight (dashed).
+          Peak values are listed below and recent samples are available in the table.
+        </figcaption>
+        <p id="chart-summary" class="small muted">No samples recorded yet.</p>
+        <details id="samples-details">
+          <summary>Recent telemetry samples table</summary>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead>
+                <tr><th scope="col">Time</th><th scope="col">L force (kg)</th><th scope="col">R force (kg)</th><th scope="col">Target (kg)</th><th scope="col">Mode</th></tr>
+              </thead>
+              <tbody id="samples-tbody"><tr><td colspan="5">No samples yet.</td></tr></tbody>
+            </table>
+          </div>
+        </details>
+      </figure>
+    </section>
+
+    <div class="grid-2">
+      <section aria-labelledby="w-h">
+        <h2 id="w-h">3. Resistance &amp; Mode</h2>
+        <div class="callout">
+          <strong>How loading works:</strong> set weight &amp; mode below while <strong>unloaded</strong>, then press the
+          <strong>physical handle button</strong> on the machine to engage resistance. Release/press the handle button to stop,
+          or use <strong>Unload</strong> here to cut resistance remotely (<code>05 02</code>). Weight changes are refused by the server while loaded.
+        </div>
+
+        <form id="weight-form" action="/api/weight" method="post" aria-labelledby="w-h">
+          <fieldset>
+            <legend>Resistance mode</legend>
+            <div class="radio-grid" id="mode-radios">
+              <span><input type="radio" id="mode-standard" name="mode" value="standard" checked>
+                <label class="inline" for="mode-standard">Standard</label></span>
+              <span><input type="radio" id="mode-eccentric" name="mode" value="eccentric">
+                <label class="inline" for="mode-eccentric">Eccentric</label></span>
+              <span><input type="radio" id="mode-chain" name="mode" value="chain">
+                <label class="inline" for="mode-chain">Chain / Spring</label></span>
+              <span><input type="radio" id="mode-speed" name="mode" value="speed">
+                <label class="inline" for="mode-speed">Speed</label></span>
+            </div>
+          </fieldset>
+
+          <div class="field">
+            <label for="weight">Target weight per cable (kg)</label>
+            <input type="number" id="weight" name="weight_kg" inputmode="decimal" min="3" max="45" step="0.5" value="5"
+                   required aria-describedby="weight-hint">
+            <input type="range" id="weight-slider" min="3" max="45" step="0.5" value="5"
+                   aria-label="Target weight slider in kilograms per cable" aria-describedby="weight-hint">
+            <p id="weight-hint" class="hint">Allowed range will appear once connected (machine-reported limits, per cable). Combined weight ≈ 2× per-cable.</p>
+          </div>
+
+          <div class="btn-row">
+            <button type="submit" id="weight-btn" class="primary" disabled>Set Weight &amp; Mode</button>
+          </div>
+        </form>
+
+        <div class="btn-row" style="margin-block-start:1rem;">
+          <button type="button" id="unload-btn" class="danger big" disabled style="flex:1;">■ Unload — Stop Resistance (05 02)</button>
+        </div>
+
+        <div id="load-section" hidden style="margin-block-start:1.25rem;">
+          <form id="load-form" action="/api/load" method="post" aria-labelledby="load-sub-h">
+            <fieldset style="border-color:var(--danger-bg);">
+              <legend id="load-sub-h">Remote Load (05 04) — bench test only (--allow-load enabled)</legend>
+              <p class="load-callout callout" style="margin-block-end:0.6rem;">
+                Turns motor tension ON remotely. Verified only on P1 Max captures, not tested on P1 Plus.
+                Stand clear of cables and handles before enabling.
+              </p>
+              <span style="display:flex;align-items:flex-start;gap:0.5rem;">
+                <input type="checkbox" id="confirm-load" name="confirm" required>
+                <label class="inline" for="confirm-load">I am clear of the handles and cables and confirm applying motor resistance.</label>
+              </span>
+              <div class="btn-row">
+                <button type="submit" id="load-btn" class="danger">Load Resistance (05 04)</button>
+              </div>
+            </fieldset>
+          </form>
+        </div>
+      </section>
+
+      <div style="display:grid;gap:1rem;align-content:start;">
+        <section aria-labelledby="vol-h">
+          <h2 id="vol-h">4. Buzzer Volume</h2>
+          <form id="volume-form" action="/api/volume" method="post" aria-labelledby="vol-h">
+            <div class="field">
+              <label for="volume">Volume level (0 = mute, 10 = max) — <output id="volume-out" for="volume">0</output></label>
+              <input type="range" id="volume" name="volume" min="0" max="10" step="1" value="0">
+              <p class="hint">Machine currently reports volume: <strong id="vol-current" class="num">—</strong></p>
+            </div>
+            <div class="btn-row">
+              <button type="submit" id="volume-btn" disabled>Set Volume</button>
+              <button type="button" id="volume-mute" disabled>Mute (0)</button>
+            </div>
+          </form>
+        </section>
+
+        <section aria-labelledby="log-h">
+          <h2 id="log-h">5. Event Log</h2>
+          <p class="small muted" id="status-line">Idle.</p>
+          <ol id="event-log" class="event-log" aria-label="Recent device events"></ol>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <p class="small muted">Runs locally on your machine. Remote Load is disabled unless the server is started with <code>--allow-load</code>. On disconnect or server exit, the UI sends Unload (<code>05 02</code>) and closes BLE.</p>
+  </footer>
+
+  <script>
+    'use strict';
+    const $ = (id) => document.getElementById(id);
+    const announcer = $('announcer');
+    const banner = $('banner');
+    const weightInput = $('weight');
+    const weightSlider = $('weight-slider');
+    const addrInput = $('address');
+    const volSlider = $('volume');
+    const volOut = $('volume-out');
+
+    let lastState = null;
+    let initializedSession = null;
+    let addrInitialized = false;
+    let lastScanSig = '';
+    let lastEventsSig = '';
+    let lastSampleTs = 0;
+    let samples = [];           // {t, l, r, setL, mode}
+    let lastSummaryTs = 0;
+    const inFlight = new Set();
+    const pendingByForm = new Map();
+
+    const MODE_LABELS = { standard: 'Standard', eccentric: 'Eccentric', chain: 'Chain / Spring', speed: 'Speed (isokinetic)', gear: 'Gear' };
+
+    function announce(msg, kind) {
+      announcer.textContent = '';
+      // Ensure repeated identical announcements are picked up by screen readers:
+      setTimeout(() => { announcer.textContent = msg; }, 40);
+      banner.hidden = false;
+      banner.className = kind === 'error' ? 'error' : (kind === 'success' ? 'success' : '');
+      banner.textContent = (kind === 'error' ? '⚠ ' : kind === 'success' ? '✓ ' : '') + msg;
+    }
+
+    async function postJSON(url, body) {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {}),
+      });
+      let data;
+      try { data = await res.json(); }
+      catch (e) { data = { ok: false, error: `Server returned HTTP ${res.status}` }; }
+      if (data.state) render(data.state);
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      return data;
+    }
+
+    function track(formEl, btn) {
+      inFlight.add(btn);
+      pendingByForm.set(formEl, (pendingByForm.get(formEl) || 0) + 1);
+      btn.disabled = true;
+    }
+
+    function untrack(formEl, btn) {
+      inFlight.delete(btn);
+      pendingByForm.set(formEl, Math.max(0, (pendingByForm.get(formEl) || 1) - 1));
+      if (lastState) render(lastState);
+      else btn.disabled = false;
+    }
+
+    // ---- Forms ----
+    $('connect-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (e.isComposing) return;
+      const btn = $('connect-btn');
+      const address = addrInput.value.trim();
+      if (address) localStorage.setItem('innodigym.address', address);
+      track(e.target, btn);
+      try {
+        await postJSON('/api/connect', { address });
+        announce(`Connected${address ? ' to ' + address : ''}.`, 'success');
+      } catch (err) {
+        announce(err.message, 'error');
+      } finally {
+        untrack(e.target, btn);
+      }
+    });
+
+    $('disconnect-btn').addEventListener('click', async () => {
+      const btn = $('disconnect-btn');
+      track(null, btn);
+      try {
+        await postJSON('/api/disconnect', {});
+        announce('Disconnected (Unload sent before closing BLE).', 'success');
+      } catch (err) {
+        announce(err.message, 'error');
+      } finally {
+        untrack(null, btn);
+      }
+    });
+
+    $('scan-btn').addEventListener('click', async () => {
+      const btn = $('scan-btn');
+      track(null, btn);
+      try {
+        await postJSON('/api/scan', {});
+        announce('Scan finished. Check discovered devices below Connection.', 'success');
+      } catch (err) {
+        announce(err.message, 'error');
+      } finally {
+        untrack(null, btn);
+      }
+    });
+
+    weightInput.addEventListener('input', () => {
+      weightInput.setCustomValidity('');
+      weightInput.removeAttribute('aria-invalid');
+      const v = parseFloat(weightInput.value);
+      if (Number.isFinite(v)) weightSlider.value = String(v);
+    });
+    weightSlider.addEventListener('input', () => {
+      weightInput.value = weightSlider.value;
+      weightInput.setCustomValidity('');
+      weightInput.removeAttribute('aria-invalid');
+    });
+
+    $('weight-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!weightInput.checkValidity()) {
+        weightInput.reportValidity();
+        weightInput.focus();
+        return;
+      }
+      const btn = $('weight-btn');
+      const w = parseFloat(weightInput.value);
+      const checked = document.querySelector('input[name="mode"]:checked');
+      const mode = checked ? checked.value : 'standard';
+      track(e.target, btn);
+      try {
+        await postJSON('/api/weight', { weight_kg: w, mode });
+        announce(`Set ${MODE_LABELS[mode] || mode} at ${w} kg per cable. Press the handle button to load.`, 'success');
+      } catch (err) {
+        weightInput.setAttribute('aria-invalid', 'true');
+        announce(err.message, 'error');
+      } finally {
+        untrack(e.target, btn);
+      }
+    });
+
+    $('unload-btn').addEventListener('click', async () => {
+      const btn = $('unload-btn');
+      track(null, btn);
+      try {
+        await postJSON('/api/unload', {});
+        announce('Unload sent — resistance off.', 'success');
+      } catch (err) {
+        announce(err.message, 'error');
+      } finally {
+        untrack(null, btn);
+      }
+    });
+
+    const loadForm = $('load-form');
+    if (loadForm) {
+      loadForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const confirmBox = $('confirm-load');
+        if (!confirmBox.checked) {
+          confirmBox.reportValidity();
+          confirmBox.focus();
+          return;
+        }
+        const btn = $('load-btn');
+        track(e.target, btn);
+        try {
+          await postJSON('/api/load', { confirm: true });
+          announce('Remote Load (05 04) sent. Press Unload or release handle to stop resistance.', 'success');
+          confirmBox.checked = false;
+        } catch (err) {
+          announce(err.message, 'error');
+        } finally {
+          untrack(e.target, btn);
+        }
+      });
+    }
+
+    volSlider.addEventListener('input', () => { volOut.value = volSlider.value; });
+
+    async function sendVolume(v, formEl, btn) {
+      track(formEl, btn);
+      try {
+        const data = await postJSON('/api/volume', { volume: v });
+        volSlider.value = String(v);
+        volOut.value = String(v);
+        const actual = data.state && data.state.volume != null ? data.state.volume : v;
+        announce(`Volume set to ${actual} (0 = muted).`, 'success');
+      } catch (err) {
+        announce(err.message, 'error');
+      } finally {
+        untrack(formEl, btn);
+      }
+    }
+    $('volume-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      sendVolume(Number(volSlider.value), e.target, $('volume-btn'));
+    });
+    $('volume-mute').addEventListener('click', () => sendVolume(0, null, $('volume-mute')));
+
+    // ---- Rendering ----
+    const fmt = (v, digits = 1) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(digits) : '—');
+
+    function render(s) {
+      lastState = s;
+      const connected = !!s.connected;
+      const t = s.telemetry || {};
+      const info = s.info || {};
+      const minKg = typeof info.min_kg === 'number' ? info.min_kg : 3;
+      const maxKg = typeof info.max_kg === 'number' ? info.max_kg : 45;
+
+      // Connection badge & buttons
+      const cb = $('conn-badge');
+      if (connected) {
+        cb.className = 'badge ok';
+        cb.textContent = '● Connected';
+      } else if (s.connecting) {
+        cb.className = 'badge warn';
+        cb.textContent = '◌ Connecting…';
+      } else {
+        cb.className = 'badge';
+        cb.textContent = '○ Disconnected';
+      }
+      $('connect-btn').disabled = connected || s.connecting || inFlight.has($('connect-btn'));
+      $('connect-btn').textContent = connected ? 'Connected' : (s.connecting ? 'Connecting…' : 'Connect');
+      $('disconnect-btn').disabled = (!connected && !s.connecting) || inFlight.has($('disconnect-btn'));
+      $('scan-btn').disabled = s.scanning || inFlight.has($('scan-btn'));
+      $('scan-btn').textContent = s.scanning ? 'Scanning…' : 'Scan nearby (5s)';
+      if (!addrInitialized) {
+        addrInitialized = true;
+        addrInput.value = localStorage.getItem('innodigym.address') || s.default_address || '';
+      }
+
+      $('device-subtitle').textContent = connected
+        ? `${s.model || 'Innodigym'} · ${s.address || ''}`
+        : 'P1 series · BLE via BlueZ · weights are per cable';
+
+      const metaBits = [];
+      if (s.model) metaBits.push(`Model: ${s.model}`);
+      if (info.min_kg != null && info.max_kg != null) metaBits.push(`Range: ${info.min_kg}–${info.max_kg} kg/cable`);
+      if (info.protocol_version != null) metaBits.push(`Protocol: ${info.protocol_version} (V6)`);
+      if (s.radio_fw) metaBits.push(`Radio FW: ${s.radio_fw}`);
+      $('device-meta').textContent = metaBits.length ? metaBits.join('  ·  ') : 'Not connected — connect to read machine limits and telemetry.';
+
+      // Scan results: only rebuild DOM when changed (keeps keyboard focus stable)
+      const scanSig = JSON.stringify(s.scan_results || []);
+      if (scanSig !== lastScanSig) {
+        lastScanSig = scanSig;
+        const ul = $('scan-results');
+        ul.textContent = '';
+        (s.scan_results || []).slice(0, 12).forEach((r) => {
+          const li = document.createElement('li');
+          const txt = document.createElement('span');
+          txt.textContent = `${r.model_hint || r.name || 'Device'} — ${r.name || '(no name)'} (${r.address}, RSSI ${r.rssi ?? '?'} dBm)`;
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = 'Connect';
+          b.addEventListener('click', () => {
+            addrInput.value = r.address || '';
+            localStorage.setItem('innodigym.address', addrInput.value);
+            $('connect-form').requestSubmit();
+          });
+          li.append(txt, b);
+          ul.appendChild(li);
+        });
+      }
+
+      // Load state & mode badges (non-color text cues)
+      const lb = $('load-badge');
+      if (!connected) {
+        lb.className = 'badge';
+        lb.textContent = '○ Disconnected';
+      } else if (s.loaded) {
+        lb.className = 'badge warn';
+        lb.textContent = '● LOADED — motor resistance active';
+      } else {
+        lb.className = 'badge ok';
+        lb.textContent = '○ IDLE — unloaded (no tension)';
+      }
+      $('mode-badge').textContent = 'Mode: ' + (t.mode ? (MODE_LABELS[t.mode] || t.mode) : '—');
+      $('freshness').textContent = s.telemetry_age_s != null
+        ? `Updated ${s.telemetry_age_s.toFixed(1)}s ago${s.poll_errors ? ` · ${s.poll_errors} recent timeout(s)` : ''}`
+        : 'No telemetry yet';
+
+      // Metric values
+      $('m-force-l').textContent = fmt(t.force_kg_l);
+      $('m-force-r').textContent = fmt(t.force_kg_r);
+      const hasSet = typeof t.set_kg_l === 'number' || typeof t.set_kg_r === 'number';
+      $('m-set').textContent = hasSet ? `${fmt(t.set_kg_l)} / ${fmt(t.set_kg_r)}` : '—';
+      const hasReps = typeof t.reps_l === 'number' || typeof t.reps_r === 'number';
+      $('m-reps').textContent = hasReps ? `${t.reps_l ?? '—'} / ${t.reps_r ?? '—'}` : '—';
+      const hasPos = typeof t.pos_l === 'number' || typeof t.pos_r === 'number';
+      $('m-pos').textContent = hasPos ? `${t.pos_l ?? '—'} / ${t.pos_r ?? '—'}` : '—';
+      $('m-vel').textContent = t.vel_signed != null ? String(t.vel_signed) : '—';
+
+      const barL = $('bar-force-l'), barR = $('bar-force-r');
+      barL.max = maxKg; barR.max = maxKg;
+      barL.value = Math.min(maxKg, Math.max(0, t.force_kg_l || 0));
+      barR.value = Math.min(maxKg, Math.max(0, t.force_kg_r || 0));
+
+      // Weight controls: update limits always, values only once per connected session
+      weightInput.min = String(minKg);
+      weightInput.max = String(maxKg);
+      weightSlider.min = String(minKg);
+      weightSlider.max = String(maxKg);
+      $('weight-hint').textContent =
+        `Machine limit: ${minKg}–${maxKg} kg per cable (≈ ${2 * minKg}–${2 * maxKg} kg combined).` +
+        (s.force_limits ? ' --force-limits is ON: below-min weights permitted (hard max ' + s.hard_max_kg + ' kg).' : ' Set only while unloaded.');
+
+      if (connected && initializedSession !== s.session_id) {
+        initializedSession = s.session_id;
+        samples = [];
+        const rawW = typeof t.set_kg_l === 'number' && t.set_kg_l > 0 ? t.set_kg_l : minKg;
+        const initW = Math.min(maxKg, Math.max(minKg, rawW));
+        weightInput.value = String(initW);
+        weightSlider.value = String(initW);
+        const m = t.mode || 'standard';
+        const radio = document.querySelector(`input[name="mode"][value="${m}"]`) || $('mode-standard');
+        radio.checked = true;
+      }
+      $('weight-btn').disabled = !connected || inFlight.has($('weight-btn'));
+      $('unload-btn').disabled = !connected || inFlight.has($('unload-btn'));
+
+      // Optional remote load section
+      const ls = $('load-section');
+      if (ls) {
+        ls.hidden = !s.allow_load;
+        $('load-btn').disabled = !connected || inFlight.has($('load-btn'));
+      }
+
+      // Volume (don't clobber slider while user is actively dragging it)
+      $('vol-current').textContent = s.volume != null ? String(s.volume) : '—';
+      if (s.volume != null && document.activeElement !== volSlider) {
+        volSlider.value = String(s.volume);
+        volOut.value = String(s.volume);
+      }
+      $('volume-btn').disabled = !connected || inFlight.has($('volume-btn'));
+      $('volume-mute').disabled = !connected || inFlight.has($('volume-mute'));
+
+      // Status & events (rebuild only on change)
+      $('status-line').textContent = s.status || '';
+      const evSig = JSON.stringify(s.events || []);
+      if (evSig !== lastEventsSig) {
+        lastEventsSig = evSig;
+        const ol = $('event-log');
+        ol.textContent = '';
+        [...(s.events || [])].reverse().forEach((ev) => {
+          const li = document.createElement('li');
+          const tm = document.createElement('time');
+          tm.textContent = ev.ts;
+          li.append(tm, document.createTextNode(ev.text));
+          ol.appendChild(li);
+        });
+      }
+
+      // Collect chart samples while connected and telemetry flowing
+      if (connected && typeof t.force_kg_l === 'number') {
+        const now = performance.now();
+        if (now - lastSampleTs >= 80) {
+          lastSampleTs = now;
+          samples.push({ t: Date.now(), l: t.force_kg_l, r: t.force_kg_r ?? 0, setL: t.set_kg_l ?? 0, mode: t.mode || '' });
+          if (samples.length > 1200) samples.splice(0, samples.length - 1200);
+        }
+      }
+      drawChart();
+      const nowPerf = performance.now();
+      if (nowPerf - lastSummaryTs > 1500 || !lastSummaryTs) {
+        lastSummaryTs = nowPerf;
+        updateChartA11y();
+      }
+    }
+
+    function windowSamples() {
+      const cutoff = Date.now() - 30000;
+      return samples.filter((p) => p.t >= cutoff);
+    }
+
+    function drawChart() {
+      const canvas = $('chart');
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width < 10) return;
+      const dpr = window.devicePixelRatio || 1;
+      const w = rect.width, h = rect.height;
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      const pts = windowSamples();
+      const padL = 38, padR = 12, padT = 12, padB = 22;
+      const plotW = w - padL - padR, plotH = h - padT - padB;
+      let maxY = 10;
+      for (const p of pts) maxY = Math.max(maxY, p.l, p.r, p.setL);
+      maxY = Math.ceil(maxY / 5) * 5 || 10;
+      const lastP = pts.length ? pts[pts.length - 1] : null;
+      const x0 = lastP ? lastP.t - 30000 : Date.now() - 30000;
+      const xOf = (t) => padL + ((t - x0) / 30000) * plotW;
+      const yOf = (v) => padT + plotH - (Math.min(v, maxY) / maxY) * plotH;
+
+      ctx.strokeStyle = '#263659';
+      ctx.fillStyle = '#a8b8d0';
+      ctx.lineWidth = 1;
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.textAlign = 'right';
+      [0, maxY / 2, maxY].forEach((gv) => {
+        const y = yOf(gv);
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+        ctx.fillText(`${gv}kg`, padL - 5, y + 4);
+      });
+
+      if (!pts.length) {
+        ctx.fillStyle = '#a8b8d0';
+        ctx.textAlign = 'center';
+        ctx.font = '13px system-ui, sans-serif';
+        ctx.fillText(lastState && lastState.connected ? 'Waiting for telemetry…' : 'Connect to see live force curve', w / 2, h / 2);
+        return;
+      }
+
+      // Target (dashed)
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = '#93c5fd';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      pts.forEach((p, i) => { const x = xOf(p.t), y = yOf(p.setL); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+      ctx.stroke();
+      ctx.restore();
+
+      const line = (key, color) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        pts.forEach((p, i) => { const x = xOf(p.t), y = yOf(p[key]); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+        ctx.stroke();
+      };
+      line('l', '#60a5fa');
+      line('r', '#fbbf24');
+    }
+
+    function updateChartA11y() {
+      const pts = windowSamples();
+      if (!pts.length) {
+        $('chart-summary').textContent = lastState && lastState.connected ? 'Connected; no force samples recorded yet.' : 'No samples recorded yet — connect and pull the cables to record force.';
+      } else {
+        const maxL = Math.max(...pts.map((p) => p.l));
+        const maxR = Math.max(...pts.map((p) => p.r));
+        $('chart-summary').textContent = `Showing ${pts.length} samples over the last ${pts.length < 5 ? 'few' : Math.max(1, Math.round((pts[pts.length - 1].t - pts[0].t) / 1000))} s. Peak force in window: left ${maxL.toFixed(1)} kg, right ${maxR.toFixed(1)} kg.`;
+      }
+      const details = $('samples-details');
+      if (details.open) {
+        const tbody = $('samples-tbody');
+        tbody.textContent = '';
+        const recent = pts.slice(-30).reverse();
+        if (!recent.length) {
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = 5; td.textContent = 'No samples yet.';
+          tr.appendChild(td); tbody.appendChild(tr);
+          return;
+        }
+        recent.forEach((p) => {
+          const tr = document.createElement('tr');
+          const vals = [new Date(p.t).toLocaleTimeString(), p.l.toFixed(1), p.r.toFixed(1), p.setL.toFixed(1), MODE_LABELS[p.mode] || p.mode];
+          vals.forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); });
+          tbody.appendChild(tr);
+        });
+      }
+    }
+    $('samples-details').addEventListener('toggle', updateChartA11y);
+    window.addEventListener('resize', drawChart);
+
+    // ---- SSE live stream (native auto-reconnect) ----
+    const es = new EventSource('/api/events');
+    es.onmessage = (ev) => {
+      try { render(JSON.parse(ev.data)); } catch (e) { console.error('Bad SSE payload', e); }
+    };
+    es.onopen = () => { if (!lastState) fetch('/api/state').then((r) => r.json()).then(render).catch(() => {}); };
+    es.onerror = () => {
+      const cb = $('conn-badge');
+      if (cb.textContent === '○ Disconnected') {
+        // Keep device state accurate; note HTTP stream drop in status line
+        $('status-line').textContent = 'Web server event stream reconnecting…';
+      }
+    };
+  </script>
+</body>
+</html>

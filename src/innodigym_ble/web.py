@@ -1,0 +1,655 @@
+"""Local web UI for Innodigym gyms (aiohttp + Server-Sent Events, stdlib HTML/JS frontend).
+
+Install & run:
+    pip install -e ".[web]"
+    innodigym-web --address 57:4C:54:32:69:C2            # or no --address and scan in UI
+    # open http://127.0.0.1:8080
+
+Safety model (same guards as the CLI, enforced server-side on every request):
+  * Set weight/mode goes through InnodigymClient.set_weight(): refuses while LOADED, unknown load
+    state (stale telemetry), or outside machine [min_weight, max_weight] unless --force-limits.
+  * Unload (`05 02`) cuts resistance and is always available while connected; sent best-effort on
+    disconnect and server shutdown.
+  * Remote Load (`05 04`) is NEVER available unless the server was started with `--allow-load`, and
+    then only with `{"confirm": true}` in the request body. Loading via the physical handle button
+    is the normal, recommended workflow.
+  * Binds 127.0.0.1 (localhost only) by default and rejects cross-site POSTs (CSRF guard).
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import time
+from collections import deque
+from contextlib import suppress
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Set
+from urllib.parse import urlsplit
+
+from aiohttp import web
+
+from . import protocol as p
+from .client import InnodigymClient, scan_innodigym, telemetry_to_dict
+
+logger = logging.getLogger("innodigym_ble.web")
+
+MODES = [
+    {"id": "standard", "label": "Standard", "byte": p.MODE_STANDARD},
+    {"id": "eccentric", "label": "Eccentric", "byte": p.MODE_ECCENTRIC},
+    {"id": "chain", "label": "Chain / Spring", "byte": p.MODE_CHAIN},
+    {"id": "speed", "label": "Speed (isokinetic)", "byte": p.MODE_SPEED},
+]
+MODE_BYTES = {m["id"]: m["byte"] for m in MODES}
+VOLUME_MIN, VOLUME_MAX = 0, 10
+
+
+class GymBridge:
+    """Owns one InnodigymClient on the aiohttp asyncio loop, plus broadcast + poll task."""
+
+    def __init__(
+        self,
+        *,
+        default_address: str = "",
+        default_name: str = "",
+        allow_load: bool = False,
+        force_limits: bool = False,
+        hard_max_kg: float = 75.0,
+        poll_interval: float = 0.3,
+        client_factory: Optional[Callable[..., InnodigymClient]] = None,
+        scanner: Optional[Callable[..., Any]] = None,
+    ):
+        self.default_address = default_address
+        self.default_name = default_name
+        self.allow_load = allow_load
+        self.force_limits = force_limits
+        self.hard_max_kg = hard_max_kg
+        self.poll_interval = poll_interval
+        self._client_factory = client_factory
+        self._scanner = scanner or scan_innodigym
+
+        self.client: Optional[InnodigymClient] = None
+        self.address = ""
+        self.connecting = False
+        self.scanning = False
+        self.session_id = 0
+        self.info_dict: Dict[str, Any] = {}
+        self.radio_fw: Optional[str] = None
+        self.volume: Optional[int] = None
+        self.model_label = ""
+        self.family_value: Optional[str] = None
+        self._tel_dict: Dict[str, Any] = {}
+        self.poll_errors = 0
+        self.last_error: Optional[str] = None
+        self.status_message = "Idle — connect to a machine to see live telemetry."
+        self.events: deque = deque(maxlen=30)
+        self.scan_results: List[Dict[str, Any]] = []
+
+        self._subscribers: Set[asyncio.Queue] = set()
+        self._poll_task: Optional[asyncio.Task] = None
+        self._conn_lock = asyncio.Lock()
+
+    # ---------------- helpers ----------------
+    def is_connected(self) -> bool:
+        c = self.client
+        if c is None or c._client is None:
+            return False
+        return bool(getattr(c._client, "is_connected", True))
+
+    def _record(self, text: str) -> None:
+        stamp = time.strftime("%H:%M:%S")
+        self.events.append({"ts": stamp, "text": text})
+
+    def _make_client(self, address: str, name_hint: str) -> InnodigymClient:
+        if self._client_factory is not None:
+            return self._client_factory(address, name_hint)
+        return InnodigymClient(
+            address,
+            name_hint=name_hint,
+            allow_load=self.allow_load,
+            hard_max_kg=self.hard_max_kg,
+        )
+
+    def _wire_callbacks(self, client: InnodigymClient) -> None:
+        def on_tel(tel: p.Telemetry, *_):
+            d = telemetry_to_dict(tel)
+            d["freq_l"] = tel.left_frequency
+            d["freq_r"] = tel.right_frequency
+            self._tel_dict = d
+            self._broadcast()
+
+        def on_button(pld: bytes):
+            code = pld[2] if len(pld) > 2 else None
+            if code in (0x02, 0x03):
+                label = "Handle button → UNLOAD" if code == 0x02 else "Handle button → LOAD"
+                self._record(label)
+                self.status_message = label
+            else:
+                # 0C 09 is also emitted for non-button notices (e.g. 0C 09 31 after weight set).
+                self._record(f"0C 09 notice ({pld.hex(' ')})")
+            self._broadcast()
+
+        def on_ack(pld: bytes):
+            self._record(f"ACK {pld.hex(' ')}")
+            self._broadcast()
+
+        def on_info(info: p.EquipmentInfo):
+            self._update_info_cache(info)
+            self._broadcast()
+
+        client.on_telemetry = on_tel
+        client.on_button_event = on_button
+        client.on_ack = on_ack
+        client.on_equipment_info = on_info
+
+    def _update_info_cache(self, info: p.EquipmentInfo) -> None:
+        self.info_dict = {
+            "device_type": info.device_type,
+            "device_type_hex": f"0x{info.device_type:04X}",
+            "protocol_version": info.protocol_version,
+            "min_kg": info.min_weight_kg,
+            "max_kg": info.max_weight_kg,
+        }
+
+    def snapshot(self) -> Dict[str, Any]:
+        c = self.client
+        loaded = bool(c.is_loaded) if (c is not None and c.is_loaded is not None) else bool(self._tel_dict.get("loaded", False))
+        age = None
+        if c is not None and c.last_telemetry_ts:
+            age = max(0.0, round(time.monotonic() - c.last_telemetry_ts, 2))
+        return {
+            "connected": self.is_connected(),
+            "connecting": self.connecting,
+            "address": self.address or (c.address_or_device if c else "") or "",
+            "default_address": self.default_address,
+            "session_id": self.session_id,
+            "model": (c.model_label if c else "") or self.model_label or "Innodigym",
+            "family": (c.family.value if c else "") or self.family_value or "",
+            "info": self.info_dict or None,
+            "radio_fw": self.radio_fw,
+            "volume": self.volume,
+            "volume_range": [VOLUME_MIN, VOLUME_MAX],
+            "loaded": loaded,
+            "button_loaded": c.button_loaded if c else None,
+            "telemetry": self._tel_dict,
+            "telemetry_age_s": age,
+            "poll_errors": self.poll_errors,
+            "allow_load": self.allow_load,
+            "force_limits": self.force_limits,
+            "hard_max_kg": self.hard_max_kg,
+            "status": self.status_message,
+            "last_error": self.last_error,
+            "events": list(self.events)[-15:],
+            "scanning": self.scanning,
+            "scan_results": self.scan_results,
+            "modes": [{"id": m["id"], "label": m["label"]} for m in MODES],
+        }
+
+    def _broadcast(self) -> None:
+        if not self._subscribers:
+            return
+        snap = self.snapshot()
+        for q in list(self._subscribers):
+            if q.full():
+                with suppress(asyncio.QueueEmpty):
+                    q.get_nowait()
+            with suppress(asyncio.QueueFull):
+                q.put_nowait(snap)
+
+    def _require_client(self) -> InnodigymClient:
+        if self.client is None or not self.is_connected():
+            raise RuntimeError("Not connected to a machine.")
+        return self.client
+
+    # ---------------- actions ----------------
+    async def connect(self, address: str = "", name_hint: str = "") -> Dict[str, Any]:
+        async with self._conn_lock:
+            if self.connecting:
+                raise RuntimeError("Connection already in progress.")
+            if self.is_connected() and self.client is not None:
+                if not address or str(self.client.address_or_device).upper() == address.upper():
+                    return self.snapshot()
+                await self._disconnect_locked()
+
+            self.connecting = True
+            self.last_error = None
+            self.status_message = "Connecting…"
+            self._broadcast()
+            try:
+                address = (address or "").strip()
+                if not name_hint:
+                    name_hint = self.default_name
+                if not address:
+                    self.status_message = "Scanning for a nearby Innodigym machine…"
+                    self._broadcast()
+                    rows = await self._scanner(scan_seconds=5.0, include_all=False)
+                    candidates = [
+                        r for r in rows
+                        if r.get("family") in ("p1", "omni")
+                        or (r.get("name") or "").upper().startswith(("P1", "OMNI"))
+                    ]
+                    if name_hint:
+                        candidates = [r for r in candidates if name_hint.lower() in (r.get("name") or "").lower()]
+                    if not candidates:
+                        raise RuntimeError("No Innodigym machine found advertising nearby. Use Scan and connect by address.")
+                    if len(candidates) > 1:
+                        addrs = ", ".join(f"{r['address']} ({r.get('model_hint') or r.get('name')})" for r in candidates)
+                        raise RuntimeError(f"Multiple machines found — pick one explicitly: {addrs}")
+                    address = candidates[0]["address"]
+                    name_hint = name_hint or candidates[0].get("name") or ""
+
+                client = self._make_client(address, name_hint)
+                self._wire_callbacks(client)
+                await client.connect()
+                self.client = client
+                self.address = address
+                self.session_id += 1
+                self.poll_errors = 0
+                self._tel_dict = {}
+
+                try:
+                    info = await client.get_equipment_info()
+                    self._update_info_cache(info)
+                except Exception as e:
+                    self._record(f"Equipment info unavailable: {e}")
+                self.model_label = client.model_label
+                self.family_value = client.family.value
+
+                self.radio_fw = await self._read_radio_fw(client)
+
+                self.status_message = f"Connected to {self.model_label} at {address}"
+                self._record(f"Connected to {self.model_label} ({address})")
+                self._poll_task = asyncio.create_task(self._poll_loop(client))
+                try:
+                    await self.get_volume()
+                except Exception:
+                    pass
+                self._broadcast()
+                return self.snapshot()
+            except Exception as e:
+                self.last_error = str(e) or type(e).__name__
+                self.status_message = f"Connection failed: {self.last_error}"
+                self._record(self.status_message)
+                if self.client is not None:
+                    with suppress(Exception):
+                        await self.client.disconnect()
+                self.client = None
+                self._broadcast()
+                raise
+            finally:
+                self.connecting = False
+                self._broadcast()
+
+    async def _read_radio_fw(self, client: InnodigymClient) -> Optional[str]:
+        try:
+            char3 = client._resolve_char(p.RADIO_FW_UUID, p.GATT_RADIO_FW_SHORT)
+            raw = await asyncio.wait_for(client._client.read_gatt_char(char3), timeout=2.0)
+            return bytes(raw).rstrip(b"\x00").decode("ascii", errors="replace") or None
+        except Exception:
+            return None
+
+    async def _poll_loop(self, client: InnodigymClient) -> None:
+        try:
+            while self.client is client and getattr(client._client, "is_connected", True):
+                t0 = time.monotonic()
+                try:
+                    res = await client.poll_telemetry(timeout=1.5, retries=1)
+                    if isinstance(res, p.Telemetry) and not self._tel_dict:
+                        d = telemetry_to_dict(res)
+                        d["freq_l"] = res.left_frequency
+                        d["freq_r"] = res.right_frequency
+                        self._tel_dict = d
+                    self.poll_errors = 0
+                except TimeoutError:
+                    self.poll_errors += 1
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    if not getattr(client._client, "is_connected", True):
+                        break
+                    self.poll_errors += 1
+                    if self.poll_errors % 10 == 1:
+                        self._record(f"Poll error ({type(e).__name__}): {e}")
+
+                if not getattr(client._client, "is_connected", True):
+                    break
+                self._broadcast()
+                dt = time.monotonic() - t0
+                await asyncio.sleep(max(0.05, self.poll_interval - dt))
+        except asyncio.CancelledError:
+            raise
+        finally:
+            if self.client is client and not getattr(client._client, "is_connected", True):
+                self.status_message = "BLE connection lost. Use Reconnect or Connect to re-establish."
+                self._record("BLE connection lost")
+                self._broadcast()
+
+    async def disconnect(self) -> Dict[str, Any]:
+        async with self._conn_lock:
+            await self._disconnect_locked()
+            self.status_message = "Disconnected."
+            self._record("Disconnected")
+            self._broadcast()
+            return self.snapshot()
+
+    async def _disconnect_locked(self) -> None:
+        task, self._poll_task = self._poll_task, None
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await task
+        client, self.client = self.client, None
+        if client is not None:
+            # Unload resistance before dropping the link (safe direction: 05 02 removes load).
+            with suppress(Exception):
+                await asyncio.wait_for(client.unload(), timeout=2.0)
+            with suppress(Exception):
+                await client.disconnect()
+
+    async def close(self) -> None:
+        await self.disconnect()
+
+    async def scan(self, include_all: bool = False, seconds: float = 5.0) -> List[Dict[str, Any]]:
+        self.scanning = True
+        self._broadcast()
+        try:
+            rows = await self._scanner(scan_seconds=seconds, include_all=include_all)
+            if not include_all:
+                rows = [
+                    r for r in rows
+                    if r.get("family") != "unknown"
+                    or (r.get("name") or "").upper().startswith(("P1", "OMNI"))
+                ]
+            self.scan_results = rows
+            self._record(f"Scan found {len(rows)} device(s)")
+            return rows
+        finally:
+            self.scanning = False
+            self._broadcast()
+
+    async def set_weight(self, weight_kg: float, mode: str) -> bytes:
+        client = self._require_client()
+        mode_byte = MODE_BYTES.get(str(mode).lower())
+        if mode_byte is None:
+            raise ValueError(f"Unknown mode {mode!r}. Choose one of: {', '.join(MODE_BYTES)}.")
+        try:
+            w = float(weight_kg)
+        except (TypeError, ValueError):
+            raise ValueError("weight_kg must be a number") from None
+        wire = await client.set_weight(w, mode=mode_byte, force_limits=self.force_limits)
+        self._record(f"Set {mode} weight {w:.1f} kg/cable")
+        self.status_message = f"Set {mode} {w:.1f} kg per cable (takes effect when loaded via handle button)."
+        self._broadcast()
+        return wire
+
+    async def unload(self) -> bytes:
+        client = self._require_client()
+        wire = await client.unload()
+        self._record("Sent Unload (05 02)")
+        self.status_message = "Unload sent (05 02)."
+        self._broadcast()
+        return wire
+
+    async def load(self, confirm: bool) -> bytes:
+        if not self.allow_load:
+            raise PermissionError("Remote load is disabled. Restart server with --allow-load to enable (or use handle button).")
+        if confirm is not True:
+            raise ValueError("Explicit confirmation required (confirm=true) to apply motor resistance.")
+        client = self._require_client()
+        wire = await client.load_explicitly_confirmed()
+        self._record("Sent LOAD (05 04) [--allow-load]")
+        self.status_message = "Remote Load (05 04) sent. Use Unload or handle button to stop resistance."
+        self._broadcast()
+        return wire
+
+    async def get_volume(self) -> Optional[int]:
+        client = self._require_client()
+        P = await client.request(p.cmd_volume_query(), resp_key=(0x0C, 0x0B), timeout=1.5, retries=2)
+        if len(P) >= 3:
+            self.volume = int(P[2])
+        self._broadcast()
+        return self.volume
+
+    async def set_volume(self, volume: int) -> Optional[int]:
+        client = self._require_client()
+        try:
+            v = int(volume)
+        except (TypeError, ValueError):
+            raise ValueError(f"Volume must be an integer {VOLUME_MIN}–{VOLUME_MAX}.") from None
+        if not (VOLUME_MIN <= v <= VOLUME_MAX) or (isinstance(volume, float) and not volume.is_integer()):
+            raise ValueError(f"Volume must be between {VOLUME_MIN} and {VOLUME_MAX} (0 = mute, 10 = max observed).")
+        await client._write(p.cmd_volume_set(v, version="vtfit"))
+        self._record(f"Set buzzer volume {v}")
+        await asyncio.sleep(0.12)
+        try:
+            await self.get_volume()
+        except Exception:
+            self.volume = v
+            self._broadcast()
+        self.status_message = f"Volume set to {self.volume if self.volume is not None else v}."
+        return self.volume
+
+
+# ---------------- HTTP layer ----------------
+BRIDGE_KEY = web.AppKey("bridge", GymBridge)
+AUTO_TASK_KEY = web.AppKey("autoconnect_task", asyncio.Task)
+
+@web.middleware
+async def security_middleware(request: web.Request, handler):
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        if request.headers.get("Sec-Fetch-Site") == "cross-site":
+            return web.json_response({"ok": False, "error": "Cross-site requests are forbidden."}, status=403)
+        origin = request.headers.get("Origin")
+        if origin and urlsplit(origin).netloc != request.headers.get("Host", ""):
+            return web.json_response({"ok": False, "error": "Request Origin does not match Host."}, status=403)
+    return await handler(request)
+
+
+@web.middleware
+async def api_error_middleware(request: web.Request, handler):
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    try:
+        return await handler(request)
+    except web.HTTPException:
+        raise
+    except ValueError as e:
+        status, msg = 400, str(e)
+    except PermissionError as e:
+        status, msg = 403, str(e)
+    except TimeoutError:
+        status, msg = 504, "Machine did not respond in time (BLE timeout). Check distance/signal and retry."
+    except RuntimeError as e:
+        status, msg = 409, str(e)
+    except Exception as e:
+        logger.exception("Unhandled error on %s %s", request.method, request.path)
+        status, msg = 500, f"{type(e).__name__}: {e}"
+    bridge.last_error = msg if status >= 500 else bridge.last_error
+    bridge._record(f"Rejected/error: {msg}")
+    bridge._broadcast()
+    return web.json_response({"ok": False, "error": msg, "state": bridge.snapshot()}, status=status)
+
+
+INDEX_HTML = (Path(__file__).parent / "static" / "index.html").read_text(encoding="utf-8")
+
+
+async def handle_index(request: web.Request) -> web.Response:
+    return web.Response(text=INDEX_HTML, content_type="text/html", headers={"Cache-Control": "no-store"})
+
+
+async def handle_state(request: web.Request) -> web.Response:
+    return web.json_response(request.app[BRIDGE_KEY].snapshot())
+
+
+async def handle_events(request: web.Request) -> web.StreamResponse:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    q: asyncio.Queue = asyncio.Queue(maxsize=20)
+    bridge._subscribers.add(q)
+    resp = web.StreamResponse(
+        status=200,
+        headers={
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+    try:
+        await resp.prepare(request)
+        q.put_nowait(bridge.snapshot())
+        while True:
+            try:
+                data = await asyncio.wait_for(q.get(), timeout=15.0)
+                payload = f"data: {json.dumps(data)}\n\n".encode("utf-8")
+            except asyncio.TimeoutError:
+                payload = b": keepalive\n\n"
+            await resp.write(payload)
+    except (ConnectionResetError, ConnectionAbortedError):
+        pass
+    finally:
+        bridge._subscribers.discard(q)
+    return resp
+
+
+async def _json_body(request: web.Request) -> Dict[str, Any]:
+    if request.content_length in (None, 0):
+        return {}
+    try:
+        data = await request.json()
+    except Exception:
+        raise ValueError("Request body must be valid JSON.")
+    if not isinstance(data, dict):
+        raise ValueError("JSON body must be an object.")
+    return data
+
+
+def _ok(bridge: GymBridge, **extra) -> web.Response:
+    return web.json_response({"ok": True, "state": bridge.snapshot(), **extra})
+
+
+async def handle_connect(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    body = await _json_body(request)
+    await bridge.connect(str(body.get("address") or ""), str(body.get("name_hint") or ""))
+    return _ok(bridge)
+
+
+async def handle_disconnect(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    await bridge.disconnect()
+    return _ok(bridge)
+
+
+async def handle_scan(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    body = await _json_body(request)
+    rows = await bridge.scan(include_all=bool(body.get("all", False)))
+    return _ok(bridge, results=rows)
+
+
+async def handle_weight(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    body = await _json_body(request)
+    if "weight_kg" not in body:
+        raise ValueError("Missing weight_kg.")
+    await bridge.set_weight(body["weight_kg"], str(body.get("mode") or "standard"))
+    return _ok(bridge)
+
+
+async def handle_unload(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    await bridge.unload()
+    return _ok(bridge)
+
+
+async def handle_load(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    body = await _json_body(request)
+    await bridge.load(body.get("confirm") is True)
+    return _ok(bridge)
+
+
+async def handle_volume(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    body = await _json_body(request)
+    if body.get("action") == "query":
+        await bridge.get_volume()
+    elif "volume" in body:
+        await bridge.set_volume(body["volume"])
+    else:
+        raise ValueError("Provide volume (0–10) or action='query'.")
+    return _ok(bridge)
+
+
+async def _on_startup(app: web.Application) -> None:
+    bridge: GymBridge = app[BRIDGE_KEY]
+    if bridge.default_address:
+        async def auto():
+            try:
+                await bridge.connect(bridge.default_address, bridge.default_name)
+            except Exception:
+                logger.info("Auto-connect failed (can connect from UI): %s", bridge.status_message)
+
+        app[AUTO_TASK_KEY] = asyncio.create_task(auto())
+
+
+async def _on_cleanup(app: web.Application) -> None:
+    task = app.get(AUTO_TASK_KEY)
+    if task is not None and not task.done():
+        task.cancel()
+        with suppress(asyncio.CancelledError, Exception):
+            await task
+    await app[BRIDGE_KEY].close()
+
+
+def create_app(bridge: Optional[GymBridge] = None) -> web.Application:
+    app = web.Application(middlewares=[security_middleware, api_error_middleware])
+    app[BRIDGE_KEY] = bridge or GymBridge()
+    app.router.add_get("/", handle_index)
+    app.router.add_get("/api/state", handle_state)
+    app.router.add_get("/api/events", handle_events)
+    app.router.add_post("/api/connect", handle_connect)
+    app.router.add_post("/api/disconnect", handle_disconnect)
+    app.router.add_post("/api/scan", handle_scan)
+    app.router.add_post("/api/weight", handle_weight)
+    app.router.add_post("/api/unload", handle_unload)
+    app.router.add_post("/api/load", handle_load)
+    app.router.add_post("/api/volume", handle_volume)
+    app.on_startup.append(_on_startup)
+    app.on_cleanup.append(_on_cleanup)
+    return app
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        prog="innodigym-web",
+        description="Local web UI for live Innodigym telemetry and safe controls (aiohttp + SSE).",
+    )
+    ap.add_argument("--host", default="127.0.0.1", help="Bind address (default 127.0.0.1 = localhost only)")
+    ap.add_argument("--port", type=int, default=8080, help="TCP port (default 8080)")
+    ap.add_argument("-a", "--address", default="", help="BLE MAC / CoreBluetooth UUID to auto-connect on startup")
+    ap.add_argument("-n", "--name-hint", default="", help="Advertised name hint for auto-connect (e.g. 'P1 Plus')")
+    ap.add_argument("--allow-load", action="store_true", help="Enable guarded remote Load (05 04) button (off by default)")
+    ap.add_argument("--force-limits", action="store_true", help="Allow weights below machine min_weight (still capped by --hard-max-kg)")
+    ap.add_argument("--hard-max-kg", type=float, default=75.0, help="Absolute ceiling per cable (default 75.0)")
+    ap.add_argument("--interval", type=float, default=0.3, help="Telemetry poll interval seconds (default 0.3)")
+    return ap
+
+
+def main(argv: Optional[list] = None) -> None:
+    args = build_parser().parse_args(argv)
+    bridge = GymBridge(
+        default_address=args.address,
+        default_name=args.name_hint,
+        allow_load=args.allow_load,
+        force_limits=args.force_limits,
+        hard_max_kg=args.hard_max_kg,
+        poll_interval=max(0.05, args.interval),
+    )
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    app = create_app(bridge)
+    print(f"Innodigym web UI listening on http://{args.host}:{args.port}  (allow_load={args.allow_load})")
+    web.run_app(app, host=args.host, port=args.port, print=None)
+
+
+if __name__ == "__main__":
+    main()

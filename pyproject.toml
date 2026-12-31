@@ -10,8 +10,15 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["bleak>=0.21.0"]
 
+[project.optional-dependencies]
+web = ["aiohttp>=3.9"]
+
 [project.scripts]
 innodigym-ble = "innodigym_ble.cli:main"
+innodigym-web = "innodigym_ble.web:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+innodigym_ble = ["static/*.html"]
