@@ -92,6 +92,7 @@ jobs:
         uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
           password: ${{ secrets.PYPI_API_TOKEN }}
+          attestations: false # only used with OIDC Trusted Publishing
       - name: Attach distributions to GitHub Release
         if: github.event_name == 'release'
         env:
