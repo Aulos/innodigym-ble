@@ -174,7 +174,7 @@ On headless sessions you may need `bluetooth` group membership or `sudo` for Blu
 - **Publish**: runs only on a **published GitHub Release** (`v*` tag matching `pyproject.toml` `version`) or a manual **Run workflow** dispatch:
   1. Re-runs tests and build.
   2. Verifies the release tag matches `version` in `pyproject.toml`.
-  3. Uploads distributions to PyPI using the `PYPI_API_TOKEN` repository secret (`skip-existing: true`, serialized via the `pypi` environment).
+  3. Uploads distributions to PyPI using the `PYPI_API_TOKEN` repository secret, serialized via the `pypi` environment; fails if the version already exists on PyPI so released versions never silently diverge.
   4. Attaches the `.whl` and `.tar.gz` to the GitHub Release.
 
 To cut a release:
