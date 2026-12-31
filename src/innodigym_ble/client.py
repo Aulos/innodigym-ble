@@ -393,7 +393,7 @@ class InnodigymClient:
         return wire
 
     async def load_explicitly_confirmed(self) -> bytes:
-        """Explicit opt-in Load (`05 04`) for bench testing only; requires client `allow_load=True`."""
+        """Explicit opt-in remote Load (`05 04`); requires client `allow_load=True`. Verified on P1 Plus."""
         if not self.allow_load:
             raise PermissionError("Load disabled (construct InnodigymClient(..., allow_load=True) to override).")
         wire = p.cmd_outage(load=True, confirm_load=True)

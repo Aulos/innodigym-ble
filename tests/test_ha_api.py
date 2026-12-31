@@ -118,7 +118,7 @@ class BridgeClientTests(unittest.IsolatedAsyncioTestCase):
         await self.server.close()
 
     def test_normalize_url(self):
-        self.assertEqual(api.normalize_url("192.168.2.18:8080/"), "http://192.168.2.18:8080")
+        self.assertEqual(api.normalize_url("192.168.1.100:8080/"), "http://192.168.1.100:8080")
         self.assertEqual(api.normalize_url("https://x.local/api/"), "https://x.local/api")
         with self.assertRaises(ValueError):
             api.normalize_url("   ")
@@ -130,13 +130,13 @@ class BridgeClientTests(unittest.IsolatedAsyncioTestCase):
         await self.bridge.set_volume(0)
         await self.bridge.unload()
         await self.bridge.load(confirm=True)
-        await self.bridge.connect_machine(address="57:4C:54:32:69:C2")
+        await self.bridge.connect_machine(address="AA:BB:CC:DD:EE:FF")
         self.assertEqual(self.calls, [
             ("/api/weight", {"weight_kg": 7.5, "mode": "chain"}),
             ("/api/volume", {"volume": 0}),
             ("/api/unload", {}),
             ("/api/load", {"confirm": True}),
-            ("/api/connect", {"address": "57:4C:54:32:69:C2", "name_hint": ""}),
+            ("/api/connect", {"address": "AA:BB:CC:DD:EE:FF", "name_hint": ""}),
         ])
 
     async def test_refusal_carries_bridge_error_and_state(self):

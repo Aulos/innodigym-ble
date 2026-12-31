@@ -9,7 +9,7 @@ Async Python library and CLI for **Innodigym** smart cable gyms over **Bluetooth
 ## Hardware-verified status
 Tested live on an **Innodigym P1 Plus** (`WLT3266_R22_V227.02.23`, `protocol_version = 6`):
 - Reported limits: **3.0–45.0 kg per cable** (note: firmware accepted 1.0 kg in testing, so `3.0 kg` is a vendor UI minimum, not a hard firmware floor).
-- Verified live: equipment info, `FFF3` radio firmware read, continuous `09 04` telemetry, setting standard weights (10 kg, 5 kg, 4 kg, 1 kg) while unloaded with `D0 05 06 00` ACKs, and setting volume (query `0C 0B` and set `0C 0D vv` for values 10, 3, 1, 0).
+- Verified live: equipment info, `FFF3` radio firmware read, continuous `09 04` telemetry, setting standard weights (10 kg, 5 kg, 4 kg, 1 kg) while unloaded with `D0 05 06 00` ACKs, setting volume (query `0C 0B` and set `0C 0D vv` for values 10, 3, 1, 0), and **remote load (`05 04`) — confirmed working on P1 Plus**.
 See `PROTOCOL.md` for the full protocol specification and `docs/P1_PLUS_VERIFIED.md` for raw verification logs.
 
 ## Install
@@ -60,10 +60,43 @@ What it does:
 - **Set Weight & Mode** (`standard`, `eccentric`, `chain`, `speed`) via `set_weight()` while **unloaded**, using machine-reported min/max limits.
 - **Unload / Stop Resistance** (`05 02`) button, also sent best-effort on disconnect or server shutdown.
 - **Buzzer volume** control (`0C 0D vv` + `0C 0B` readback, levels 0–10, 0 = mute).
-- **Loading resistance** is done with the **physical handle button** by default. If you want to bench-test remote Load (`05 04`), start with `--allow-load` — the UI then shows a separate confirmation-gated Load button (requires both server flag and explicit confirmation in the request).
+- **Loading resistance** is done with the **physical handle button** by default. To enable remote Load (`05 04`, hardware-verified on P1 Plus), start with `--allow-load` — the UI then shows a separate confirmation-gated Load button (requires both server flag and explicit confirmation in the request).
 
 Flags: `--port 8080`, `--host 127.0.0.1` (defaults to localhost only), `-a/--address`, `-n/--name-hint`, `--interval 0.3`, `--allow-load`, `--force-limits`, `--hard-max-kg 75`.
 Non-GET requests are protected against cross-site CSRF (`Origin` / `Sec-Fetch-Site` checks).
+
+## MCP server (Model Context Protocol)
+Expose gym status, workout telemetry summaries, and safe controls to MCP-compatible AI assistants. The MCP server talks HTTP/SSE to `innodigym-web` (so it never competes for Bluetooth with HA or the web UI).
+
+```bash
+pip install -e ".[mcp]"
+# Stdio (default — for MCP clients that spawn a subprocess):
+innodigym-mcp --bridge-url http://127.0.0.1:8080
+# Or streamable HTTP (LAN clients, endpoint http://HOST:8766/mcp):
+innodigym-mcp --transport streamable-http --host 0.0.0.0 --port 8766 --bridge-url http://127.0.0.1:8080
+```
+
+Client config example (stdio JSON):
+```json
+{
+  "mcpServers": {
+    "innodigym": {
+      "command": "/path/to/innodigym-ble/.venv/bin/innodigym-mcp",
+      "args": ["--bridge-url", "http://127.0.0.1:8080"]
+    }
+  }
+}
+```
+Pi CLI alternative: `pi mcp add innodigym -- /path/to/innodigym-ble/.venv/bin/innodigym-mcp --bridge-url http://127.0.0.1:8080`.
+
+Tools provided:
+- `get_gym_status()` — connection, load state (loaded vs idle), mode, target weights, live force/reps, limits, volume.
+- `measure_workout(duration_s)` — watches live telemetry over SSE for 1–30 s and returns peak/mean force, rep change, position range, and load state (great for "am I pulling / how hard am I working?" prompts).
+- `scan_gyms()`, `connect_gym(address, name_hint)`, `disconnect_gym()` (sends Unload before disconnecting).
+- `set_weight(weight_kg, mode)` — per-cable target while **unloaded** (never engages tension; bridge enforces loaded/limits guards).
+- `unload()` — immediately removes motor resistance (`05 02`); always available while connected.
+- `set_volume(volume)` — buzzer 0–10 (0 = mute).
+- `load(confirm)` — **only registered when MCP server runs with `--allow-load`** (and bridge must also run with `--allow-load`). Every call requires `confirm=true` plus bridge checks (not already loaded, fresh telemetry).
 
 ## Library usage
 ```python
@@ -92,7 +125,7 @@ asyncio.run(main())
 To use a callback API, set `c.on_telemetry`, `c.on_button_event`, `c.on_ack`, or `c.on_equipment_info`.
 
 ## Home Assistant integration
-A native custom integration lives in `custom_components/innodigym/` (config flow UI, SSE push telemetry, weight/mode/volume controls, Unload and optional Load button). It talks to `innodigym-web` over your LAN, so Home Assistant never touches the gym's Bluetooth directly. See `docs/HOME_ASSISTANT.md` for install and automation examples.
+HACS / Marketplace-ready public repo: **https://github.com/Aulos/homeassistant-innodigym** (or add it as a custom repository in HACS / Marketplace). A copy of the custom integration also lives in `custom_components/innodigym/` (config flow UI, SSE push telemetry, weight/mode/volume controls, Unload and optional Load button). It talks to `innodigym-web` over your LAN, so Home Assistant never touches the gym's Bluetooth directly. See `docs/HOME_ASSISTANT.md` for install and automation examples.
 
 ## Safety rules built into the client
 1. **Weights are per cable.** Never hardcode max weight — always use `01` info limits (and optional `--hard-max-kg` ceiling).

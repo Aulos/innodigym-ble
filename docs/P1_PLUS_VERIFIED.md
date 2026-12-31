@@ -37,3 +37,6 @@ Host setup note: on this PC, Bluetooth adapter `hci0` was soft-blocked in `rfkil
 - Received ACK: `d0 05 06 00` (`D0 05 06 00`).
 - Followed by `0c 09 31` (`0C 09 31`) notification — meaning unknown (third byte `0x31` differs from Joe's `02`/`03` handle-button codes; did NOT load the machine).
 - Telemetry for next 6 s confirmed on both cables: **`state=idle` (unloaded), `mode=standard`, `set=10.0/10.0kg`**.
+
+## Addendum — Remote Load (`05 04`) hardware-verified on P1 Plus
+Live testing by the user via the web UI Load button (`05 04`) confirmed that remote Load **works on the P1 Plus** (`WLT3266_R22_V227.02.23`), engaging motor resistance as expected. It is still gated behind `allow_load=True` / `--allow-load` plus explicit confirmation for physical safety, and `05 02` (`cmd_unload()`) remains the remote resistance-off command.
