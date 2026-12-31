@@ -725,6 +725,45 @@ async def handle_workout_action(request: web.Request) -> web.Response:
     return _ok(bridge)
 
 
+async def handle_workouts_export(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    pid = request.query.get("id") or None
+    include_presets = request.query.get("presets", "").lower() in ("1", "true", "yes")
+    data = bridge.workouts.export_plans(plan_id=pid, include_presets=include_presets)
+    if pid:
+        safe = re.sub(r"[^A-Za-z0-9_.-]", "_", pid)[:40]
+        fname = f"innodigym-workout-{safe}.json"
+    else:
+        fname = "innodigym-workouts-export.json"
+    return web.json_response(
+        data,
+        headers={"Content-Disposition": f'attachment; filename="{fname}"', "Cache-Control": "no-store"},
+    )
+
+
+async def handle_workouts_import(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    raw_bytes = await request.read()
+    if not raw_bytes:
+        raise ValueError("Import body is empty — send workout JSON.")
+    if len(raw_bytes) > 8 * 1024 * 1024:
+        raise ValueError("Import payload too large (maximum 8 MB).")
+    try:
+        body = json.loads(raw_bytes.decode("utf-8-sig"))
+    except (ValueError, UnicodeDecodeError):
+        raise ValueError("Import body must be valid JSON.") from None
+
+    on_conflict = request.query.get("on_conflict") or "rename"
+    if isinstance(body, dict) and "on_conflict" in body:
+        on_conflict = str(body["on_conflict"])
+    result = bridge.workouts.import_plans(body, on_conflict=on_conflict)
+    total_changed = result["imported"] + result["renamed"] + result["overwritten"]
+    if total_changed:
+        bridge._record(f"Imported workout plans ({total_changed} saved, {result['skipped']} skipped)")
+        bridge._broadcast()
+    return _ok(bridge, **result)
+
+
 async def handle_volume(request: web.Request) -> web.Response:
     bridge: GymBridge = request.app[BRIDGE_KEY]
     body = await _json_body(request)
@@ -985,6 +1024,8 @@ def create_app(bridge: Optional[GymBridge] = None) -> web.Application:
     app.router.add_post("/api/load", handle_load)
     app.router.add_post("/api/volume", handle_volume)
     app.router.add_get("/api/workouts", handle_workouts_overview)
+    app.router.add_get("/api/workouts/export", handle_workouts_export)
+    app.router.add_post("/api/workouts/import", handle_workouts_import)
     app.router.add_post("/api/workouts/save", handle_workouts_save)
     app.router.add_post("/api/workouts/delete", handle_workouts_delete)
     app.router.add_post("/api/workout/start", handle_workout_start)

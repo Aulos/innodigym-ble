@@ -331,6 +331,17 @@
           <button type="button" id="wo-edit-btn">Edit selected</button>
           <button type="button" id="wo-del-btn">Delete</button>
         </div>
+        <div class="btn-row" style="margin-block-start:0.45rem;">
+          <button type="button" id="wo-export-one">Export selected</button>
+          <button type="button" id="wo-export-all">Export all</button>
+          <button type="button" id="wo-import-btn">Import JSON…</button>
+          <select id="wo-import-mode" aria-label="Import duplicate ID handling" title="What to do when an imported plan ID already exists (built-in IDs are never overwritten)">
+            <option value="rename">Rename duplicates</option>
+            <option value="skip">Skip duplicates</option>
+            <option value="overwrite">Overwrite same ID</option>
+          </select>
+          <input type="file" id="wo-import-file" accept=".json,application/json" hidden>
+        </div>
 
         <div id="wo-builder" hidden style="margin-block-start:1rem;border:1px solid var(--border);border-radius:10px;padding:0.85rem;background:var(--panel-2);">
           <form id="wo-builder-form" aria-label="Edit workout plan">
@@ -1256,6 +1267,62 @@
         await loadWoOverview();
         announce('Plan deleted.', 'success');
       } catch (err) { announce(err.message, 'error'); }
+    });
+
+    function downloadJsonObject(obj, filename) {
+      const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }
+
+    $('wo-export-one').addEventListener('click', async () => {
+      try {
+        if (!woSelectedPlanId) { announce('Select a workout plan first.', 'error'); return; }
+        const r = await fetch(API_BASE + 'api/workouts/export?id=' + encodeURIComponent(woSelectedPlanId));
+        const d = await r.json();
+        if (!r.ok || !d.plans) throw new Error(d.error || `Export failed (HTTP ${r.status})`);
+        const safeName = String(woSelectedPlanId).replace(/[^A-Za-z0-9_.-]/g, '_');
+        downloadJsonObject(d, `innodigym-workout-${safeName}.json`);
+        announce('Exported selected workout plan as JSON.', 'success');
+      } catch (err) { announce(err.message, 'error'); }
+    });
+
+    $('wo-export-all').addEventListener('click', async () => {
+      try {
+        const r = await fetch(API_BASE + 'api/workouts/export');
+        const d = await r.json();
+        if (!r.ok || !d.plans) throw new Error(d.error || `Export failed (HTTP ${r.status})`);
+        if (!d.plans.length) { announce('No saved custom plans to export yet. Use Export selected to export a specific plan (including starter plans).'); return; }
+        downloadJsonObject(d, 'innodigym-workouts-export.json');
+        announce(`Exported ${d.plans.length} saved workout plan(s).`, 'success');
+      } catch (err) { announce(err.message, 'error'); }
+    });
+
+    $('wo-import-btn').addEventListener('click', () => $('wo-import-file').click());
+    $('wo-import-file').addEventListener('change', async () => {
+      const inp = $('wo-import-file');
+      const f = inp.files && inp.files[0];
+      if (!f) return;
+      try {
+        const text = await f.text();
+        let parsed;
+        try { parsed = JSON.parse(text); }
+        catch (e) { throw new Error('Selected file is not valid JSON.'); }
+        const d = await postJSON('/api/workouts/import', { data: parsed, on_conflict: $('wo-import-mode').value });
+        await loadWoOverview();
+        if ((d.plan_ids || []).length) {
+          woSelectedPlanId = d.plan_ids[0];
+          renderWoPicker();
+        }
+        const msg = `Import done: ${d.imported} added, ${d.renamed} renamed (duplicate IDs), ${d.overwritten} overwritten, ${d.skipped} skipped.`;
+        announce(msg, (d.imported + d.renamed + d.overwritten) > 0 ? 'success' : undefined);
+      } catch (err) { announce(err.message, 'error'); }
+      finally { inp.value = ''; }
     });
 
     $('wo-start-btn').addEventListener('click', async () => {

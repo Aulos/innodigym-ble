@@ -25,6 +25,10 @@ IMAGE_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")
 DATA_IMAGE_RE = re.compile(r"^data:image/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]+$", re.IGNORECASE)
 MAX_HISTORY = 200
+IMPORT_EXPORT_FORMAT = "innodigym-workouts"
+IMPORT_EXPORT_VERSION = 1
+MAX_IMPORT_PLANS = 200
+IMPORT_CONFLICT_MODES = ("rename", "skip", "overwrite")
 
 STARTER_PLANS: List[Dict[str, Any]] = [
     {
@@ -84,6 +88,9 @@ STARTER_PLANS: List[Dict[str, Any]] = [
         ],
     },
 ]
+
+
+BUILTIN_ID_SET = frozenset(p["id"] for p in STARTER_PLANS)
 
 
 def _clean_name(val: Any, field: str, max_len: int) -> str:
@@ -306,6 +313,130 @@ class WorkoutEngine:
         del self._saved[plan_id]
         _write_json_atomic(self._plans_file, list(self._saved.values()))
         return True
+
+    # ---------------- import / export ----------------
+    def export_plans(self, plan_id: Optional[str] = None, include_presets: bool = False) -> Dict[str, Any]:
+        """Return canonical portable JSON envelope of plans (always editable non-builtin copies)."""
+        plans: List[Dict[str, Any]] = []
+        if plan_id is not None:
+            pid = str(plan_id).strip()
+            if not pid:
+                raise ValueError("Empty plan id.")
+            plans.append(validate_plan(self.find_plan(pid)))
+        else:
+            if include_presets:
+                for bp in STARTER_PLANS:
+                    plans.append(validate_plan(bp))
+            for p in self._saved.values():
+                plans.append(validate_plan(p))
+        for p in plans:
+            p.pop("builtin", None)
+        return {"format": IMPORT_EXPORT_FORMAT, "version": IMPORT_EXPORT_VERSION, "plans": plans}
+
+    def import_plans(self, raw_data: Any, on_conflict: str = "rename") -> Dict[str, Any]:
+        """Validate and import workout plans atomically.
+
+        Accepts an export envelope ({"format": "innodigym-workouts", "plans": [...]}), a bare list of
+        plans, a single plan object ({"name": ..., "exercises": [...]}), or a wrapper ({"data": ...}).
+        on_conflict: 'rename' (default, never overwrites), 'skip', or 'overwrite' (by plan id).
+        """
+        on_conflict = str(on_conflict or "rename").lower()
+        if on_conflict not in IMPORT_CONFLICT_MODES:
+            raise ValueError(f"on_conflict must be one of {', '.join(IMPORT_CONFLICT_MODES)}")
+
+        payload = raw_data
+        for _ in range(3):
+            if isinstance(payload, dict) and "plans" not in payload and "exercises" not in payload:
+                inner = None
+                for k in ("data", "plan"):
+                    if isinstance(payload.get(k), (dict, list)):
+                        inner = payload[k]
+                        break
+                if inner is None:
+                    break
+                payload = inner
+            else:
+                break
+
+        if isinstance(payload, dict):
+            if "plans" in payload:
+                fmt = payload.get("format")
+                if fmt is not None and fmt != IMPORT_EXPORT_FORMAT:
+                    raise ValueError(f"Unsupported import format {fmt!r} (expected {IMPORT_EXPORT_FORMAT!r}).")
+                ver = payload.get("version", IMPORT_EXPORT_VERSION)
+                if ver != IMPORT_EXPORT_VERSION:
+                    raise ValueError(f"Unsupported import version {ver!r} (expected {IMPORT_EXPORT_VERSION}).")
+                raw_list = payload["plans"]
+            elif "exercises" in payload:
+                raw_list = [payload]
+            else:
+                raise ValueError('Import JSON must contain "plans", be a list of plans, or be a single plan with "exercises".')
+        elif isinstance(payload, list):
+            raw_list = payload
+        else:
+            raise ValueError("Import payload must be a JSON object or array.")
+
+        if not isinstance(raw_list, list) or len(raw_list) > MAX_IMPORT_PLANS:
+            raise ValueError(f"Import plans must be a list of 0–{MAX_IMPORT_PLANS} items.")
+
+        # Validate ALL plans before touching any state (atomic all-or-nothing on validation error)
+        validated: List[Dict[str, Any]] = []
+        for i, item in enumerate(raw_list):
+            if not isinstance(item, dict):
+                raise ValueError(f"plans[{i}] must be an object.")
+            try:
+                p = validate_plan(item)
+            except ValueError as e:
+                raise ValueError(f"plans[{i}]: {e}") from None
+            p.pop("builtin", None)
+            validated.append(p)
+
+        assigned = set(self._saved.keys()) | {bp["id"] for bp in STARTER_PLANS}
+        items_out: List[Dict[str, str]] = []
+        plan_ids: List[str] = []
+        imported = renamed = overwritten = skipped = 0
+
+        for p in validated:
+            pid = p["id"]
+            taken = pid in assigned
+            if taken and on_conflict == "skip" and pid not in BUILTIN_ID_SET:
+                skipped += 1
+                items_out.append({"id": pid, "name": p["name"], "status": "skipped"})
+                continue
+            if taken and (on_conflict == "rename" or pid in BUILTIN_ID_SET):
+                new_id = uuid.uuid4().hex[:10]
+                while new_id in assigned:
+                    new_id = uuid.uuid4().hex[:10]
+                p["id"] = new_id
+                self._saved[new_id] = p
+                assigned.add(new_id)
+                renamed += 1
+                plan_ids.append(new_id)
+                items_out.append({"id": new_id, "name": p["name"], "status": "renamed"})
+            elif taken:  # on_conflict == 'overwrite' on a saved id
+                self._saved[pid] = p
+                overwritten += 1
+                plan_ids.append(pid)
+                items_out.append({"id": pid, "name": p["name"], "status": "overwritten"})
+            else:
+                self._saved[pid] = p
+                assigned.add(pid)
+                imported += 1
+                plan_ids.append(pid)
+                items_out.append({"id": pid, "name": p["name"], "status": "imported"})
+
+        if imported + renamed + overwritten > 0:
+            _write_json_atomic(self._plans_file, list(self._saved.values()))
+            self._notify()
+
+        return {
+            "imported": imported,
+            "renamed": renamed,
+            "overwritten": overwritten,
+            "skipped": skipped,
+            "plan_ids": plan_ids,
+            "items": items_out,
+        }
 
     # ---------------- helpers ----------------
     def _current_ex_set(self) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
