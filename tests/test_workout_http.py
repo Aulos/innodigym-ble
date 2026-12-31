@@ -161,6 +161,8 @@ class UiMarkupRegressionTests(unittest.TestCase):
         self.assertIn(".metric dd.wo-hero", INDEX_HTML)
         self.assertIn('id="hud-unload"', INDEX_HTML)
         self.assertIn('id="gym-view-btn"', INDEX_HTML)
+        self.assertIn('id="reconnect-now-btn"', INDEX_HTML)
+        self.assertNotIn('id="conn-primary-row"', INDEX_HTML)
         self.assertIn('id="wo-skip-set"', INDEX_HTML)
         self.assertIn('id="wo-ex-cards"', INDEX_HTML)
         self.assertIn("rep_source", INDEX_HTML)
