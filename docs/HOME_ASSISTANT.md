@@ -81,7 +81,7 @@ All entity names come from `strings.json` / `translations/en.json` and start wit
 - **Live updates:** SSE pushes discrete changes (`loaded`, `connected`, `reps`, `mode`, `set weight`, `volume`) immediately and coalesces continuous force/position updates to ~1 Hz so HA's recorder database isn't flooded. If SSE drops, HA reconnects automatically with backoff and falls back to HTTP polling every 15 s.
 
 ## AI Assistant Tool Provider (v0.2.0+)
-Version 0.2.0 registers a native  named **Innodigym** via . In your HA AI assistant's options (**Tool Providers**, alongside **Device control**), tick the **Innodigym** chip. Exposes , , , ,  (requires  + bridge ), and  — tested end-to-end on HA  through HA's own LLM/MCP pipeline. Also auto-exposed over HA's MCP Server at .
+Version 0.2.0 registers a native `llm.API` named **Innodigym** via `llm.async_register_api`. In your HA AI assistant's options (**Tool Providers**, alongside **Device control**), tick the **Innodigym** chip. Exposes `innodigym__get_status`, `innodigym__measure_workout`, `innodigym__set_weight`, `innodigym__unload`, `innodigym__load` (requires `confirm: true` + bridge `--allow-load`), and `innodigym__set_volume` — tested end-to-end on HA `2026.12.4` through HA's own LLM/MCP pipeline. Also auto-exposed over HA's MCP Server at `/api/mcp/innodigym-<entry_id>`.
 
 ## Nice extras in Lovelace & Automations
 
