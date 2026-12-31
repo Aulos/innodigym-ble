@@ -49,7 +49,7 @@
     p { margin-block: 0.4rem; }
     .sub { color: var(--muted); margin-block-start: 0.25rem; font-size: 0.95rem; }
     main { padding-block-end: 2rem; display: grid; gap: 1rem; }
-    main > *, section, .grid-2 > *, .panel-card { min-width: 0; }
+    main > *, .panel-card { min-width: 0; }
     section, details.panel-card {
       background: var(--panel);
       border: 1px solid var(--border);
@@ -58,10 +58,6 @@
     }
 
     /* Connection section: auto-collapses when connected, summary stays informative */
-    #sec-conn { order: -4; }
-    #sec-wo { order: -3; }
-    #sec-setup-grid { order: -2; }
-    #sec-tel { order: -1; }
     .panel-card > summary {
       list-style: none;
       color: var(--text);
@@ -128,8 +124,6 @@
     #banner.error { border-color: #f87171; background: #3b1219; color: #fecaca; }
     #banner.success { border-color: var(--ok); background: #0f2e22; color: #bbf7d0; }
 
-    .grid-2 { display: grid; grid-template-columns: 1fr; gap: 1rem; }
-    @media (min-width: 900px) { .grid-2 { grid-template-columns: 1fr 1fr; } }
 
     form { margin: 0; }
     label { display: block; font-weight: 600; margin-block-end: 0.25rem; }
@@ -304,9 +298,8 @@
 
     /* Gym view (auto during non-idle workout phases or toggled manually) */
     body.gym-mode header, body.gym-mode footer { display: none; }
-    body.gym-mode #sec-conn, body.gym-mode #sec-tel, body.gym-mode #sec-setup-grid { display: none !important; }
+    body.gym-mode #sec-conn, body.gym-mode #sec-tel, body.gym-mode #sec-w, body.gym-mode #sec-vol, body.gym-mode #sec-log { display: none !important; }
     body.gym-mode main { padding-block-start: 0.6rem; }
-    body.gym-mode #sec-wo { order: -10; }
     body.gym-mode #wo-h, body.gym-mode .wo-intro { display: none; }
     body.gym-mode #sec-wo { padding: 0.75rem; }
     body.gym-mode .wo-history-details { display: none; }
@@ -429,76 +422,6 @@
 
         <ul id="scan-results" class="scan-list" aria-label="Discovered devices"></ul>
         <p class="small muted num" id="device-meta" style="margin-block:0.75rem 0;">Not connected.</p>
-      </div>
-    </details>
-
-    <details id="sec-tel" class="panel-card">
-      <summary>
-        <span class="conn-title" id="tel-h">Live Telemetry</span>
-        <span id="tel-summary-badge" class="badge">○ —</span>
-        <span class="conn-chevron" aria-hidden="true">▾</span>
-        <span class="conn-summary-sub" id="tel-summary-sub">Force, set weight and 30s chart</span>
-      </summary>
-      <div class="conn-body">
-      <div class="badge-row">
-        <span id="load-badge" class="badge">○ Unknown load state</span>
-        <span id="mode-badge" class="badge">Mode: —</span>
-        <span id="freshness" class="small muted num">No telemetry yet</span>
-      </div>
-
-      <dl class="metrics">
-        <div class="metric">
-          <dt>Force Left</dt>
-          <dd><span id="m-force-l">—</span> <span class="unit">kg</span></dd>
-          <progress id="bar-force-l" max="45" value="0" aria-label="Left cable force"></progress>
-        </div>
-        <div class="metric">
-          <dt>Force Right</dt>
-          <dd><span id="m-force-r">—</span> <span class="unit">kg</span></dd>
-          <progress id="bar-force-r" max="45" value="0" aria-label="Right cable force"></progress>
-        </div>
-        <div class="metric">
-          <dt>Set Weight L / R</dt>
-          <dd><span id="m-set">—</span> <span class="unit">kg</span></dd>
-        </div>
-        <div class="metric">
-          <dt>Reps L / R</dt>
-          <dd><span id="m-reps">—</span></dd>
-        </div>
-        <div class="metric">
-          <dt>Position L / R</dt>
-          <dd><span id="m-pos">—</span></dd>
-        </div>
-        <div class="metric">
-          <dt>Velocity</dt>
-          <dd><span id="m-vel">—</span></dd>
-        </div>
-      </dl>
-
-      <figure>
-        <canvas id="chart" role="img"
-                aria-describedby="chart-summary"
-                aria-label="Live force chart: left and right cable force in kilograms over the last 30 seconds"></canvas>
-        <figcaption>
-          Last 30 seconds &nbsp;
-          <span class="swatch" style="color:#60a5fa"></span>Left force (solid) &nbsp;
-          <span class="swatch" style="color:#fbbf24"></span>Right force (solid) &nbsp;
-          <span class="swatch dashed" style="color:#93c5fd"></span>Target weight (dashed).
-          Peak values are listed below and recent samples are available in the table.
-        </figcaption>
-        <p id="chart-summary" class="small muted">No samples recorded yet.</p>
-        <details id="samples-details">
-          <summary>Recent telemetry samples table</summary>
-          <div style="overflow-x:auto;">
-            <table>
-              <thead>
-                <tr><th scope="col">Time</th><th scope="col">L force (kg)</th><th scope="col">R force (kg)</th><th scope="col">Target (kg)</th><th scope="col">Mode</th></tr>
-              </thead>
-              <tbody id="samples-tbody"><tr><td colspan="5">No samples yet.</td></tr></tbody>
-            </table>
-          </div>
-        </details>
-      </figure>
       </div>
     </details>
 
@@ -648,119 +571,185 @@
       </div>
     </details>
 
-    <div class="grid-2" id="sec-setup-grid">
-      <details id="sec-w" class="panel-card">
-        <summary>
-          <span class="conn-title" id="w-h">Resistance &amp; Mode</span>
-          <span id="w-summary-badge" class="badge num">— kg</span>
-          <span class="conn-chevron" aria-hidden="true">▾</span>
-          <span class="conn-summary-sub" id="w-summary-sub">Weight &amp; resistance mode</span>
-        </summary>
-        <div class="conn-body">
-        <div class="callout">
-          <strong>How loading works:</strong> set weight &amp; mode below while <strong>unloaded</strong>, then press the
-          <strong>physical handle button</strong> on the machine to engage resistance. Release/press the handle button to stop,
-          or use <strong>Unload</strong> here to cut resistance remotely. Weight changes are refused by the server while loaded.
+    <details id="sec-w" class="panel-card">
+      <summary>
+        <span class="conn-title" id="w-h">Resistance &amp; Mode</span>
+        <span id="w-summary-badge" class="badge num">— kg</span>
+        <span class="conn-chevron" aria-hidden="true">▾</span>
+        <span class="conn-summary-sub" id="w-summary-sub">Weight &amp; resistance mode</span>
+      </summary>
+      <div class="conn-body">
+      <div class="callout">
+        <strong>How loading works:</strong> set weight &amp; mode below while <strong>unloaded</strong>, then press the
+        <strong>physical handle button</strong> on the machine to engage resistance. Release/press the handle button to stop,
+        or use <strong>Unload</strong> here to cut resistance remotely. Weight changes are refused by the server while loaded.
+      </div>
+
+      <form id="weight-form" action="/api/weight" method="post" aria-labelledby="w-h">
+        <fieldset>
+          <legend>Resistance mode</legend>
+          <div class="radio-grid" id="mode-radios">
+            <span><input type="radio" id="mode-standard" name="mode" value="standard" checked>
+              <label class="inline" for="mode-standard">Standard</label></span>
+            <span><input type="radio" id="mode-eccentric" name="mode" value="eccentric">
+              <label class="inline" for="mode-eccentric">Eccentric</label></span>
+            <span><input type="radio" id="mode-chain" name="mode" value="chain">
+              <label class="inline" for="mode-chain">Chain / Spring</label></span>
+            <span><input type="radio" id="mode-speed" name="mode" value="speed">
+              <label class="inline" for="mode-speed">Speed</label></span>
+          </div>
+        </fieldset>
+
+        <div class="field">
+          <label for="weight">Target weight per cable (kg)</label>
+          <input type="number" id="weight" name="weight_kg" inputmode="decimal" min="3" max="45" step="0.5" value="5"
+                 required aria-describedby="weight-hint weight-lock-reason">
+          <div class="stepper-row" role="group" aria-label="Adjust target weight">
+            <button type="button" data-wstep="-1" aria-label="Decrease by 1 kg">−1</button>
+            <button type="button" data-wstep="-0.5" aria-label="Decrease by 0.5 kg">−0.5</button>
+            <button type="button" data-wstep="0.5" aria-label="Increase by 0.5 kg">+0.5</button>
+            <button type="button" data-wstep="1" aria-label="Increase by 1 kg">+1</button>
+          </div>
+          <input type="range" id="weight-slider" min="3" max="45" step="0.5" value="5"
+                 aria-label="Target weight slider in kilograms per cable" aria-describedby="weight-hint">
+          <p id="weight-lock-reason" class="hint" role="status" hidden></p>
+          <p id="weight-hint" class="hint">Allowed range will appear once connected (machine-reported limits, per cable). Combined weight ≈ 2× per-cable.</p>
         </div>
 
-        <form id="weight-form" action="/api/weight" method="post" aria-labelledby="w-h">
-          <fieldset>
-            <legend>Resistance mode</legend>
-            <div class="radio-grid" id="mode-radios">
-              <span><input type="radio" id="mode-standard" name="mode" value="standard" checked>
-                <label class="inline" for="mode-standard">Standard</label></span>
-              <span><input type="radio" id="mode-eccentric" name="mode" value="eccentric">
-                <label class="inline" for="mode-eccentric">Eccentric</label></span>
-              <span><input type="radio" id="mode-chain" name="mode" value="chain">
-                <label class="inline" for="mode-chain">Chain / Spring</label></span>
-              <span><input type="radio" id="mode-speed" name="mode" value="speed">
-                <label class="inline" for="mode-speed">Speed</label></span>
+        <div class="btn-row">
+          <button type="submit" id="weight-btn" class="primary" disabled>Set Weight &amp; Mode</button>
+        </div>
+      </form>
+
+      <div class="btn-row" style="margin-block-start:1rem;">
+        <button type="button" id="unload-btn" class="unload-btn big" disabled style="flex:1;" title="Protocol 05 02 — cuts motor resistance immediately">■ Unload — Stop Resistance</button>
+      </div>
+
+      <div id="load-section" hidden style="margin-block-start:1.25rem;">
+        <form id="load-form" action="/api/load" method="post" aria-labelledby="load-sub-h">
+          <fieldset style="border-color:var(--danger-bg);">
+            <legend id="load-sub-h">Remote Load — Motor Tension ON</legend>
+            <p class="load-callout callout" style="margin-block-end:0.6rem;">
+              Turns motor tension ON remotely (<strong>hardware-verified on P1 Plus</strong>).
+              Stand clear of cables and handles, or hold the handle securely before enabling.
+            </p>
+            <label class="inline" style="align-items:flex-start;font-weight:600;">
+              <input type="checkbox" id="confirm-load" name="confirm" required style="margin-block-start:0.2rem;">
+              <span>I am clear of the handles and cables and confirm applying motor resistance.</span>
+            </label>
+            <div class="btn-row">
+              <button type="submit" id="load-btn" class="danger" title="Protocol 05 04 — turns motor resistance ON remotely">Load Resistance</button>
             </div>
           </fieldset>
+        </form>
+      </div>
+      </div>
+    </details>
 
+    <details id="sec-vol" class="panel-card">
+      <summary>
+        <span class="conn-title" id="vol-h">Buzzer Volume</span>
+        <span id="vol-summary-badge" class="badge num">Vol —</span>
+        <span class="conn-chevron" aria-hidden="true">▾</span>
+        <span class="conn-summary-sub" id="vol-summary-sub">Machine buzzer level — tap to adjust</span>
+      </summary>
+      <div class="conn-body">
+        <form id="volume-form" action="/api/volume" method="post" aria-labelledby="vol-h">
           <div class="field">
-            <label for="weight">Target weight per cable (kg)</label>
-            <input type="number" id="weight" name="weight_kg" inputmode="decimal" min="3" max="45" step="0.5" value="5"
-                   required aria-describedby="weight-hint weight-lock-reason">
-            <div class="stepper-row" role="group" aria-label="Adjust target weight">
-              <button type="button" data-wstep="-1" aria-label="Decrease by 1 kg">−1</button>
-              <button type="button" data-wstep="-0.5" aria-label="Decrease by 0.5 kg">−0.5</button>
-              <button type="button" data-wstep="0.5" aria-label="Increase by 0.5 kg">+0.5</button>
-              <button type="button" data-wstep="1" aria-label="Increase by 1 kg">+1</button>
-            </div>
-            <input type="range" id="weight-slider" min="3" max="45" step="0.5" value="5"
-                   aria-label="Target weight slider in kilograms per cable" aria-describedby="weight-hint">
-            <p id="weight-lock-reason" class="hint" role="status" hidden></p>
-            <p id="weight-hint" class="hint">Allowed range will appear once connected (machine-reported limits, per cable). Combined weight ≈ 2× per-cable.</p>
+            <label for="volume">Volume level (0 = mute, 10 = max) — <output id="volume-out" for="volume">0</output></label>
+            <input type="range" id="volume" name="volume" min="0" max="10" step="1" value="0">
+            <p class="hint">Machine currently reports volume: <strong id="vol-current" class="num">—</strong></p>
           </div>
-
           <div class="btn-row">
-            <button type="submit" id="weight-btn" class="primary" disabled>Set Weight &amp; Mode</button>
+            <button type="submit" id="volume-btn" disabled>Set Volume</button>
+            <button type="button" id="volume-mute" disabled>Mute (0)</button>
           </div>
         </form>
-
-        <div class="btn-row" style="margin-block-start:1rem;">
-          <button type="button" id="unload-btn" class="unload-btn big" disabled style="flex:1;" title="Protocol 05 02 — cuts motor resistance immediately">■ Unload — Stop Resistance</button>
-        </div>
-
-        <div id="load-section" hidden style="margin-block-start:1.25rem;">
-          <form id="load-form" action="/api/load" method="post" aria-labelledby="load-sub-h">
-            <fieldset style="border-color:var(--danger-bg);">
-              <legend id="load-sub-h">Remote Load — Motor Tension ON</legend>
-              <p class="load-callout callout" style="margin-block-end:0.6rem;">
-                Turns motor tension ON remotely (<strong>hardware-verified on P1 Plus</strong>).
-                Stand clear of cables and handles, or hold the handle securely before enabling.
-              </p>
-              <label class="inline" style="align-items:flex-start;font-weight:600;">
-                <input type="checkbox" id="confirm-load" name="confirm" required style="margin-block-start:0.2rem;">
-                <span>I am clear of the handles and cables and confirm applying motor resistance.</span>
-              </label>
-              <div class="btn-row">
-                <button type="submit" id="load-btn" class="danger" title="Protocol 05 04 — turns motor resistance ON remotely">Load Resistance</button>
-              </div>
-            </fieldset>
-          </form>
-        </div>
-        </div>
-      </details>
-
-      <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;align-content:start;min-width:0;">
-        <details id="sec-vol" class="panel-card">
-          <summary>
-            <span class="conn-title" id="vol-h">Buzzer Volume</span>
-            <span id="vol-summary-badge" class="badge num">Vol —</span>
-            <span class="conn-chevron" aria-hidden="true">▾</span>
-            <span class="conn-summary-sub" id="vol-summary-sub">Machine buzzer level — tap to adjust</span>
-          </summary>
-          <div class="conn-body">
-            <form id="volume-form" action="/api/volume" method="post" aria-labelledby="vol-h">
-              <div class="field">
-                <label for="volume">Volume level (0 = mute, 10 = max) — <output id="volume-out" for="volume">0</output></label>
-                <input type="range" id="volume" name="volume" min="0" max="10" step="1" value="0">
-                <p class="hint">Machine currently reports volume: <strong id="vol-current" class="num">—</strong></p>
-              </div>
-              <div class="btn-row">
-                <button type="submit" id="volume-btn" disabled>Set Volume</button>
-                <button type="button" id="volume-mute" disabled>Mute (0)</button>
-              </div>
-            </form>
-          </div>
-        </details>
-
-        <details id="sec-log" class="panel-card">
-          <summary>
-            <span class="conn-title" id="log-h">Event Log</span>
-            <span id="log-summary-badge" class="badge num">0</span>
-            <span class="conn-chevron" aria-hidden="true">▾</span>
-            <span class="conn-summary-sub" id="log-summary-sub">No events yet</span>
-          </summary>
-          <div class="conn-body">
-            <p class="small muted" id="status-line">Idle.</p>
-            <ol id="event-log" class="event-log" aria-label="Recent device events"></ol>
-          </div>
-        </details>
       </div>
-    </div>
+    </details>
+
+    <details id="sec-log" class="panel-card">
+      <summary>
+        <span class="conn-title" id="log-h">Event Log</span>
+        <span id="log-summary-badge" class="badge num">0</span>
+        <span class="conn-chevron" aria-hidden="true">▾</span>
+        <span class="conn-summary-sub" id="log-summary-sub">No events yet</span>
+      </summary>
+      <div class="conn-body">
+        <p class="small muted" id="status-line">Idle.</p>
+        <ol id="event-log" class="event-log" aria-label="Recent device events"></ol>
+      </div>
+    </details>
+
+    <details id="sec-tel" class="panel-card">
+      <summary>
+        <span class="conn-title" id="tel-h">Live Telemetry</span>
+        <span id="tel-summary-badge" class="badge">○ —</span>
+        <span class="conn-chevron" aria-hidden="true">▾</span>
+        <span class="conn-summary-sub" id="tel-summary-sub">Force, set weight and 30s chart</span>
+      </summary>
+      <div class="conn-body">
+      <div class="badge-row">
+        <span id="load-badge" class="badge">○ Unknown load state</span>
+        <span id="mode-badge" class="badge">Mode: —</span>
+        <span id="freshness" class="small muted num">No telemetry yet</span>
+      </div>
+
+      <dl class="metrics">
+        <div class="metric">
+          <dt>Force Left</dt>
+          <dd><span id="m-force-l">—</span> <span class="unit">kg</span></dd>
+          <progress id="bar-force-l" max="45" value="0" aria-label="Left cable force"></progress>
+        </div>
+        <div class="metric">
+          <dt>Force Right</dt>
+          <dd><span id="m-force-r">—</span> <span class="unit">kg</span></dd>
+          <progress id="bar-force-r" max="45" value="0" aria-label="Right cable force"></progress>
+        </div>
+        <div class="metric">
+          <dt>Set Weight L / R</dt>
+          <dd><span id="m-set">—</span> <span class="unit">kg</span></dd>
+        </div>
+        <div class="metric">
+          <dt>Reps L / R</dt>
+          <dd><span id="m-reps">—</span></dd>
+        </div>
+        <div class="metric">
+          <dt>Position L / R</dt>
+          <dd><span id="m-pos">—</span></dd>
+        </div>
+        <div class="metric">
+          <dt>Velocity</dt>
+          <dd><span id="m-vel">—</span></dd>
+        </div>
+      </dl>
+
+      <figure>
+        <canvas id="chart" role="img"
+                aria-describedby="chart-summary"
+                aria-label="Live force chart: left and right cable force in kilograms over the last 30 seconds"></canvas>
+        <figcaption>
+          Last 30 seconds &nbsp;
+          <span class="swatch" style="color:#60a5fa"></span>Left force (solid) &nbsp;
+          <span class="swatch" style="color:#fbbf24"></span>Right force (solid) &nbsp;
+          <span class="swatch dashed" style="color:#93c5fd"></span>Target weight (dashed).
+          Peak values are listed below and recent samples are available in the table.
+        </figcaption>
+        <p id="chart-summary" class="small muted">No samples recorded yet.</p>
+        <details id="samples-details">
+          <summary>Recent telemetry samples table</summary>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead>
+                <tr><th scope="col">Time</th><th scope="col">L force (kg)</th><th scope="col">R force (kg)</th><th scope="col">Target (kg)</th><th scope="col">Mode</th></tr>
+              </thead>
+              <tbody id="samples-tbody"><tr><td colspan="5">No samples yet.</td></tr></tbody>
+            </table>
+          </div>
+        </details>
+      </figure>
+      </div>
+    </details>
   </main>
 
   <footer>

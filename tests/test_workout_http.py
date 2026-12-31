@@ -169,6 +169,7 @@ class UiMarkupRegressionTests(unittest.TestCase):
         self.assertIn('<details id="sec-wo"', INDEX_HTML)
         self.assertIn('<details id="sec-w"', INDEX_HTML)
         self.assertNotIn('<section id="sec-', INDEX_HTML)
+        self.assertNotIn('id="sec-setup-grid"', INDEX_HTML)
         self.assertIn('id="wo-skip-set"', INDEX_HTML)
         self.assertIn('id="wo-ex-cards"', INDEX_HTML)
         self.assertIn("rep_source", INDEX_HTML)
