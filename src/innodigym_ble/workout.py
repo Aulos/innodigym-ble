@@ -21,6 +21,9 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 WORKOUT_MODES = ("standard", "eccentric", "chain", "speed")
 REP_SOURCES = ("max", "min", "left", "right")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+IMAGE_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+DATA_IMAGE_RE = re.compile(r"^data:image/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]+$", re.IGNORECASE)
 MAX_HISTORY = 200
 
 STARTER_PLANS: List[Dict[str, Any]] = [
@@ -90,6 +93,20 @@ def _clean_name(val: Any, field: str, max_len: int) -> str:
     return s
 
 
+def clean_image_ref(val: Any, field: str = "image") -> str:
+    """Validate an exercise image reference (local uploaded/bundled filename, URL, or image data URI)."""
+    s = str(val or "").strip()
+    if not s:
+        return ""
+    if IMAGE_NAME_RE.match(s) and ".." not in s and not s.startswith(".") and s.lower().endswith(IMAGE_EXTS):
+        return s
+    if s.startswith(("https://", "http://")) and len(s) <= 2048 and "\n" not in s and "\r" not in s:
+        return s
+    if len(s) <= 512_000 and DATA_IMAGE_RE.match(s):
+        return s
+    raise ValueError(f"{field} must be an image filename (.png/.jpg/.jpeg/.webp/.gif), http(s) URL, or base64 image data URL")
+
+
 def _num(val: Any, field: str, lo: float, hi: float) -> float:
     try:
         f = float(val)
@@ -148,13 +165,17 @@ def validate_plan(data: Any) -> Dict[str, Any]:
         else:
             raise ValueError(f"exercises[{i}].sets must be a list (1–30 sets) or integer count (1–30)")
 
-        exercises.append({
+        ex_out: Dict[str, Any] = {
             "name": ex_name,
             "mode": mode,
             "rep_source": rep_source,
             "rest_s": rest_s,
             "sets": norm_sets,
-        })
+        }
+        image_ref = clean_image_ref(ex.get("image"), f"exercises[{i}].image")
+        if image_ref:
+            ex_out["image"] = image_ref
+        exercises.append(ex_out)
 
     out: Dict[str, Any] = {"id": pid, "name": name, "exercises": exercises}
     if data.get("builtin"):
@@ -670,6 +691,7 @@ class WorkoutEngine:
             "plan_name": (self.plan or {}).get("name") or "",
             "exercise_index": self.ex_idx,
             "exercise_name": ex["name"] if ex else "",
+            "image": ex.get("image") if ex else None,
             "mode": ex["mode"] if ex else None,
             "set_in_exercise": (self.set_idx + 1) if ex else 0,
             "exercise_set_count": ex_count,

@@ -19,10 +19,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
+import binascii
 import json
 import logging
 import os
 import time
+import uuid
 from collections import deque
 from contextlib import suppress
 from pathlib import Path
@@ -31,9 +34,9 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import protocol as p
+from . import __version__, protocol as p
 from .client import InnodigymClient, scan_innodigym, telemetry_to_dict
-from .workout import WorkoutEngine
+from .workout import IMAGE_NAME_RE, WorkoutEngine
 
 logger = logging.getLogger("innodigym_ble.web")
 
@@ -209,6 +212,7 @@ class GymBridge:
         if c is not None and c.last_telemetry_ts:
             age = max(0.0, round(time.monotonic() - c.last_telemetry_ts, 2))
         return {
+            "version": __version__,
             "connected": self.is_connected(),
             "connecting": self.connecting,
             "address": self.address or (c.address_or_device if c else "") or "",
@@ -731,6 +735,88 @@ async def handle_volume(request: web.Request) -> web.Response:
     return _ok(bridge)
 
 
+_IMAGE_MIMES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
+MAX_IMAGE_BYTES = 4 * 1024 * 1024
+BUNDLED_IMAGES_DIR = Path(__file__).parent / "static" / "exercise_images"
+
+
+def _sniff_image(data: bytes) -> tuple[str, str]:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png", "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg", "image/jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return ".gif", "image/gif"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp", "image/webp"
+    raise ValueError("Unsupported image content — only real PNG, JPEG, GIF, or WebP files are accepted.")
+
+
+def _safe_image_path(base: Path, name: str) -> Optional[Path]:
+    if not IMAGE_NAME_RE.match(name) or ".." in name or name.startswith("."):
+        return None
+    if Path(name).suffix.lower() not in _IMAGE_MIMES:
+        return None
+    cand = (base / name).resolve()
+    if cand.parent != base.resolve():
+        return None
+    return cand if cand.is_file() else None
+
+
+async def handle_image_get(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    name = request.match_info["name"]
+    user_dir = Path(bridge.workouts.data_dir) / "images"
+    path = _safe_image_path(user_dir, name) or _safe_image_path(BUNDLED_IMAGES_DIR, name)
+    if path is None:
+        raise web.HTTPNotFound()
+    mime = _IMAGE_MIMES[Path(name).suffix.lower()]
+    return web.FileResponse(
+        path,
+        headers={
+            "Content-Type": mime,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, max-age=3600",
+        },
+    )
+
+
+async def handle_image_upload(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    if request.content_length is not None and request.content_length > MAX_IMAGE_BYTES * 2:
+        raise ValueError("Image too large (maximum 4 MB).")
+    ctype = (request.content_type or "").lower()
+    if ctype.startswith("image/") or ctype == "application/octet-stream":
+        raw = await request.read()
+    else:
+        body = await _json_body(request)
+        b64 = body.get("data_base64")
+        if not isinstance(b64, str) or not b64.strip():
+            raise ValueError('Provide image bytes with an image/* Content-Type or JSON {"data_base64": "..."}.')
+        s = b64.strip()
+        if s.startswith("data:") and "," in s:
+            s = s.split(",", 1)[1]
+        try:
+            raw = base64.b64decode(s, validate=True)
+        except (binascii.Error, ValueError):
+            raise ValueError("data_base64 is not valid base64.") from None
+    if not (1 <= len(raw) <= MAX_IMAGE_BYTES):
+        raise ValueError("Image must be between 1 byte and 4 MB.")
+    ext, mime = _sniff_image(raw)
+    out_dir = Path(bridge.workouts.data_dir) / "images"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    fname = f"{uuid.uuid4().hex}{ext}"
+    # Store exact bytes unmodified so multi-frame GIF animation/loop metadata is preserved.
+    (out_dir / fname).write_bytes(raw)
+    return _ok(bridge, name=fname, mime=mime, url=f"api/images/{fname}")
+
+
 async def _on_startup(app: web.Application) -> None:
     bridge: GymBridge = app[BRIDGE_KEY]
     if bridge.default_address:
@@ -753,7 +839,7 @@ async def _on_cleanup(app: web.Application) -> None:
 
 
 def create_app(bridge: Optional[GymBridge] = None) -> web.Application:
-    app = web.Application(middlewares=[security_middleware, api_error_middleware])
+    app = web.Application(middlewares=[security_middleware, api_error_middleware], client_max_size=8 * 1024 * 1024)
     app[BRIDGE_KEY] = bridge or GymBridge()
     app.router.add_get("/", handle_index)
     app.router.add_get("/api/state", handle_state)
@@ -770,6 +856,8 @@ def create_app(bridge: Optional[GymBridge] = None) -> web.Application:
     app.router.add_post("/api/workouts/delete", handle_workouts_delete)
     app.router.add_post("/api/workout/start", handle_workout_start)
     app.router.add_post("/api/workout/action", handle_workout_action)
+    app.router.add_get("/api/images/{name}", handle_image_get)
+    app.router.add_post("/api/images/upload", handle_image_upload)
     app.on_startup.append(_on_startup)
     app.on_cleanup.append(_on_cleanup)
     return app
