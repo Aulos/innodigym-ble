@@ -1,0 +1,90 @@
+# innodigym-ble
+
+Async Python library and CLI for **Innodigym** smart cable gyms over **Bluetooth Low Energy** (via [Bleak](https://github.com/hbldh/bleak)).
+
+## Supported devices
+- **P1 series (P1 Max, P1 Plus, P1 Lite)** — full support: `01` equipment info, `09 02` status, `09 04` telemetry (V6 when `protocol_version > 5`, legacy mapping for `<= 5`), standard/eccentric/chain/speed/gear mode & weight setting, `05 02` unload, handle-button state tracking, volume query/set (`0C 0B` / `0C 0D vv`).
+- **Omni / X1 (`powerAdvanced` / LMJ family)** — auto-detected; verified read-only `PowerAdvCommands` queries (motor data `09 14 00`, status `09 10`, back-seat & pull-up loading `09 12`, current motor `09 16`). Weight/mode setting on Omni is intentionally **disabled** until hardware-validated.
+
+## Hardware-verified status
+Tested live on an **Innodigym P1 Plus** (`WLT3266_R22_V227.02.23`, `protocol_version = 6`):
+- Reported limits: **3.0–45.0 kg per cable** (note: firmware accepted 1.0 kg in testing, so `3.0 kg` is a vendor UI minimum, not a hard firmware floor).
+- Verified live: equipment info, `FFF3` radio firmware read, continuous `09 04` telemetry, setting standard weights (10 kg, 5 kg, 4 kg, 1 kg) while unloaded with `D0 05 06 00` ACKs, and setting volume (query `0C 0B` and set `0C 0D vv` for values 10, 3, 1, 0).
+See `PROTOCOL.md` for the full protocol specification and `docs/P1_PLUS_VERIFIED.md` for raw verification logs.
+
+## Install
+```bash
+python3 -m venv .venv
+source .venv/bin/activate       # Windows: .venv\Scripts\activate
+pip install -e .
+```
+
+## CLI usage
+Close the vendor app (INNODIGYM / VT Fit) on your phone first — the machine serves one BLE central cleanly.
+
+```bash
+# Scan
+innodigym-ble scan
+innodigym-ble scan --all
+
+# Read-only info & telemetry (targets by address -a and/or name substring -n)
+innodigym-ble info -n "P1 Plus"
+innodigym-ble monitor -n "P1 Plus"
+innodigym-ble monitor -n "P1 Plus" --raw --json
+
+# Set weight per cable while unloaded (never turns resistance on)
+innodigym-ble set-weight 10 -m standard -n "P1 Plus" --watch 5
+innodigym-ble set-weight 12 -m eccentric -n "P1 Plus"
+# Modes: standard | eccentric | chain (alias spring) | speed
+
+# Unload (stop resistance)
+innodigym-ble unload -n "P1 Plus"
+
+# Module forms also work without installing scripts:
+python -m innodigym_ble --help
+```
+
+## Library usage
+```python
+import asyncio
+from innodigym_ble import InnodigymClient, MODE_STANDARD
+from innodigym_ble import protocol as p
+
+async def main():
+    async with InnodigymClient("AA:BB:CC:DD:EE:FF", name_hint="P1 Plus") as c:
+        info = await c.get_equipment_info()
+        print(info.max_weight_kg, info.min_weight_kg, info.protocol_version)
+
+        t = await c.poll_telemetry()
+        print("reps:", t.wire_reps_l, t.wire_reps_r, "force:", t.wire_force_kg_l)
+
+        # Set weight while unloaded (safety-checked; never sends load):
+        await c.set_weight(8.0, mode=MODE_STANDARD)
+        await c.unload()
+
+        # Volume query/set (payloads 0C 0B and 0C 0D vv):
+        vol = await c.request(p.cmd_volume_query(), resp_key=(0x0C, 0x0B))
+        await c._write(p.cmd_volume_set(10))  # level 10
+
+asyncio.run(main())
+```
+To use a callback API, set `c.on_telemetry`, `c.on_button_event`, `c.on_ack`, or `c.on_equipment_info`.
+
+## Safety rules built into the client
+1. **Weights are per cable.** Never hardcode max weight — always use `01` info limits (and optional `--hard-max-kg` ceiling).
+2. **Never turns resistance on by itself.** `05 04` (load) is never sent by `set-weight` or `monitor` and is disabled in the library unless constructed with `allow_load=True`. Load with the physical handle button.
+3. **Weight changes blocked while loaded or when load state is unknown/stale** (client polls telemetry first). Override flags (`--force-limits`, `force_limits=True`) exist but still respect `--hard-max-kg` and refuse when machine reports loaded.
+4. Never send OTA (`0xD1/0xD3/0xD5/0xD7`) or pairing-code (`02 00…`) commands outside intentional maintenance.
+
+## Run tests (no BLE hardware required)
+```bash
+PYTHONPATH=src python -m unittest discover -s tests -v
+```
+
+## Linux BlueZ troubleshooting
+If adapter is off or soft-blocked:
+```bash
+rfkill unblock bluetooth
+bluetoothctl power on
+```
+On headless sessions you may need `bluetooth` group membership or `sudo` for BlueZ D-Bus access.
