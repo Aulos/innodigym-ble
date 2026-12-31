@@ -91,6 +91,10 @@ class McpToolTests(unittest.IsolatedAsyncioTestCase):
         app = web.Application()
         app.router.add_get("/api/state", api_state)
         app.router.add_get("/api/events", api_events)
+        async def api_workouts_get(req):
+            return web.json_response({"ok": True, "workouts": {"presets": [{"id": "starter_push", "name": "Starter Push", "builtin": True, "exercises": [{"name": "Bench", "mode": "standard", "sets": [{"weight_kg": 5, "reps": 8, "rest_s": 60}]}]}], "saved": [], "history": []}, "state": state})
+
+        app.router.add_get("/api/workouts", api_workouts_get)
         app.router.add_post("/{tail:.*}", api_post)
         self.server = TestServer(app)
         self.client = TestClient(self.server)
@@ -115,6 +119,13 @@ class McpToolTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("unload", tools)
             self.assertIn("set_weight", tools)
             self.assertNotIn("load", tools, "Load tool must NOT exist unless MCP --allow-load is set")
+            for wt in ("list_workouts", "start_workout", "control_workout"):
+                self.assertIn(wt, tools)
+            rw = await s.call_tool("list_workouts", {})
+            self.assertFalse(rw.isError)
+            self.assertEqual(rw.structuredContent["presets"][0]["id"], "starter_push")
+            rc = await s.call_tool("control_workout", {"action": "bad_action"})
+            self.assertTrue(rc.isError)
 
             r = await s.call_tool("get_gym_status", {})
             self.assertFalse(r.isError)

@@ -133,6 +133,18 @@ class _BridgeClient:
         except (aiohttp.ClientError, TimeoutError) as err:
             raise ToolError(f"Cannot reach innodigym-web bridge at {self.base_url}: {err}") from err
 
+    async def get_json(self, path: str, timeout: float = 15.0) -> Dict[str, Any]:
+        s = await self.session()
+        try:
+            async with s.get(f"{self.base_url}{path}", timeout=aiohttp.ClientTimeout(total=timeout)) as resp:
+                data = await resp.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise ToolError(f"Cannot reach innodigym-web bridge at {self.base_url}: {err}") from err
+        if not isinstance(data, dict) or resp.status >= 400 or data.get("ok") is False:
+            msg = data.get("error") if isinstance(data, dict) else None
+            raise ToolError(str(msg or f"Bridge {path} failed with HTTP {resp.status}."))
+        return data
+
     async def post(self, path: str, payload: Optional[dict] = None, timeout: float = 25.0) -> Dict[str, Any]:
         s = await self.session()
         try:
@@ -276,6 +288,55 @@ def build_mcp(bridge_url: str = DEFAULT_BRIDGE_URL, allow_load: bool = False) ->
         data = await bridge.post("/api/volume", {"volume": v}, timeout=20.0)
         st = data.get("state") or {}
         return {"volume": st.get("volume"), "requested_volume": v, "status": st.get("status")}
+
+    def _wo_brief(data: Dict[str, Any]) -> Dict[str, Any]:
+        st = data.get("state") or {}
+        return {"workout": st.get("workout") or {}, "connected": st.get("connected")}
+
+    @mcp.tool()
+    async def list_workouts() -> dict[str, Any]:
+        """List guided workout plans (starter presets and saved plans with IDs and structure), recent sessions, and current workout state on the bridge."""
+        data = await bridge.get_json("/api/workouts", timeout=15.0)
+        wo = data.get("workouts") or {}
+
+        def brief(p):
+            return {
+                "id": p.get("id"),
+                "name": p.get("name"),
+                "builtin": bool(p.get("builtin")),
+                "exercises": [
+                    {"name": e.get("name"), "mode": e.get("mode"), "sets": len(e.get("sets") or []), "reps_first": (e.get("sets") or [{}])[0].get("reps"), "weight_kg_first": (e.get("sets") or [{}])[0].get("weight_kg")}
+                    for e in (p.get("exercises") or [])
+                ],
+            }
+
+        return {
+            "presets": [brief(p) for p in wo.get("presets") or []],
+            "saved": [brief(p) for p in wo.get("saved") or []],
+            "history_count": len(wo.get("history") or []),
+        }
+
+    @mcp.tool()
+    async def start_workout(plan_id: str = "", plan: Optional[dict[str, Any]] = None, auto_set_weight: bool = True, auto_unload_on_target: bool = False) -> dict[str, Any]:
+        """Start a guided workout session on the bridge. Pass plan_id from list_workouts OR inline custom plan JSON {name, exercises:[{name, mode, weight_kg (per cable), reps, sets (int count or list), rest_s}]}. Engine sets weights between sets while unloaded, counts live reps, manages rest. Never auto-loads tension."""
+        target: Any = plan if isinstance(plan, dict) and plan else plan_id
+        if not target:
+            raise ToolError("Provide plan_id or inline plan object.")
+        payload: Dict[str, Any] = {"plan_id": target} if isinstance(target, str) else {"plan": target}
+        payload["auto_set_weight"] = bool(auto_set_weight)
+        payload["auto_unload_on_target"] = bool(auto_unload_on_target)
+        data = await bridge.post("/api/workout/start", payload, timeout=25.0)
+        return _wo_brief(data)
+
+    @mcp.tool()
+    async def control_workout(action: str) -> dict[str, Any]:
+        """Control a running guided workout: skip_rest, finish_set (unload and log set), begin_set (start counting without load), pause, resume, skip_set, skip_exercise, stop (unload and save partial session), dismiss."""
+        a = (action or "").strip().lower()
+        allowed = ("skip_rest", "next", "finish_set", "begin_set", "pause", "resume", "skip_set", "skip_exercise", "stop", "dismiss")
+        if a not in allowed:
+            raise ToolError(f"Unknown action {action!r}; allowed: {', '.join(allowed)}")
+        data = await bridge.post("/api/workout/action", {"action": a}, timeout=25.0)
+        return _wo_brief(data)
 
     if allow_load:
         @mcp.tool()
