@@ -49,7 +49,7 @@
     p { margin-block: 0.4rem; }
     .sub { color: var(--muted); margin-block-start: 0.25rem; font-size: 0.95rem; }
     main { padding-block-end: 2rem; display: grid; gap: 1rem; }
-    main > *, section, .grid-2 > * { min-width: 0; }
+    main > *, section, .grid-2 > *, .panel-card { min-width: 0; }
     section, details.panel-card {
       background: var(--panel);
       border: 1px solid var(--border);
@@ -62,7 +62,7 @@
     #sec-wo { order: -3; }
     #sec-setup-grid { order: -2; }
     #sec-tel { order: -1; }
-    #sec-conn > summary, #sec-tel > summary {
+    .panel-card > summary {
       list-style: none;
       color: var(--text);
       flex-wrap: wrap;
@@ -71,16 +71,17 @@
       min-height: 48px;
       padding: 0;
     }
-    #sec-conn > summary::-webkit-details-marker, #sec-tel > summary::-webkit-details-marker { display: none; }
-    #sec-conn:not([open]), #sec-tel:not([open]) { padding-block: 0.65rem; }
-    #sec-conn > summary .conn-title, #sec-tel > summary .conn-title { font-size: 1.05rem; font-weight: 700; }
+    .panel-card > summary::-webkit-details-marker { display: none; }
+    .panel-card:not([open]) { padding-block: 0.65rem; }
+    .panel-card > summary .conn-title { font-size: 1.05rem; font-weight: 700; }
     #device-subtitle { font-size: 0.8rem; }
     h1 { font-size: 1.32rem; }
     .wo-help-details { margin-block: 0.15rem 0.35rem; }
     .wo-help-details summary { min-height: 36px; font-size: 0.85rem; }
     .conn-summary-sub { flex-basis: 100%; font-size: 0.86rem; color: var(--muted); font-weight: 400; }
     .conn-chevron { margin-inline-start: auto; color: var(--muted); font-size: 1.1rem; transition: transform 0.15s ease; }
-    #sec-conn[open] .conn-chevron, #sec-tel[open] .conn-chevron { transform: rotate(180deg); }
+    .panel-card[open] > summary .conn-chevron { transform: rotate(180deg); }
+    #log-summary-sub { flex: 1 1 100%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .conn-body { border-top: 1px solid var(--border); margin-block-start: 0.6rem; padding-block-start: 0.75rem; }
     .conn-note { font-size: 0.84rem; color: var(--muted); margin-block: 0.35rem 0; }
     .sub-h { font-size: 0.95rem; font-weight: 700; margin-block: 1rem 0.4rem; color: var(--muted); }
@@ -708,27 +709,41 @@
         </div>
       </section>
 
-      <div style="display:grid;gap:1rem;align-content:start;">
-        <section aria-labelledby="vol-h">
-          <h2 id="vol-h">Buzzer Volume</h2>
-          <form id="volume-form" action="/api/volume" method="post" aria-labelledby="vol-h">
-            <div class="field">
-              <label for="volume">Volume level (0 = mute, 10 = max) — <output id="volume-out" for="volume">0</output></label>
-              <input type="range" id="volume" name="volume" min="0" max="10" step="1" value="0">
-              <p class="hint">Machine currently reports volume: <strong id="vol-current" class="num">—</strong></p>
-            </div>
-            <div class="btn-row">
-              <button type="submit" id="volume-btn" disabled>Set Volume</button>
-              <button type="button" id="volume-mute" disabled>Mute (0)</button>
-            </div>
-          </form>
-        </section>
+      <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;align-content:start;min-width:0;">
+        <details id="sec-vol" class="panel-card">
+          <summary>
+            <span class="conn-title" id="vol-h">Buzzer Volume</span>
+            <span id="vol-summary-badge" class="badge num">Vol —</span>
+            <span class="conn-chevron" aria-hidden="true">▾</span>
+            <span class="conn-summary-sub" id="vol-summary-sub">Machine buzzer level — tap to adjust</span>
+          </summary>
+          <div class="conn-body">
+            <form id="volume-form" action="/api/volume" method="post" aria-labelledby="vol-h">
+              <div class="field">
+                <label for="volume">Volume level (0 = mute, 10 = max) — <output id="volume-out" for="volume">0</output></label>
+                <input type="range" id="volume" name="volume" min="0" max="10" step="1" value="0">
+                <p class="hint">Machine currently reports volume: <strong id="vol-current" class="num">—</strong></p>
+              </div>
+              <div class="btn-row">
+                <button type="submit" id="volume-btn" disabled>Set Volume</button>
+                <button type="button" id="volume-mute" disabled>Mute (0)</button>
+              </div>
+            </form>
+          </div>
+        </details>
 
-        <section aria-labelledby="log-h">
-          <h2 id="log-h">Event Log</h2>
-          <p class="small muted" id="status-line">Idle.</p>
-          <ol id="event-log" class="event-log" aria-label="Recent device events"></ol>
-        </section>
+        <details id="sec-log" class="panel-card">
+          <summary>
+            <span class="conn-title" id="log-h">Event Log</span>
+            <span id="log-summary-badge" class="badge num">0</span>
+            <span class="conn-chevron" aria-hidden="true">▾</span>
+            <span class="conn-summary-sub" id="log-summary-sub">No events yet</span>
+          </summary>
+          <div class="conn-body">
+            <p class="small muted" id="status-line">Idle.</p>
+            <ol id="event-log" class="event-log" aria-label="Recent device events"></ol>
+          </div>
+        </details>
       </div>
     </div>
   </main>
@@ -782,6 +797,12 @@
       lsSet('innodigym.telOpen', telDetailsEl.open ? '1' : '0');
       if (telDetailsEl.open) requestAnimationFrame(() => { drawChart(); updateChartA11y(); });
     });
+    const volDetailsEl = $('sec-vol');
+    volDetailsEl.open = lsGet('innodigym.volOpen') === '1';
+    volDetailsEl.addEventListener('toggle', () => { lsSet('innodigym.volOpen', volDetailsEl.open ? '1' : '0'); });
+    const logDetailsEl = $('sec-log');
+    logDetailsEl.open = lsGet('innodigym.logOpen') === '1';
+    logDetailsEl.addEventListener('toggle', () => { lsSet('innodigym.logOpen', logDetailsEl.open ? '1' : '0'); });
 
     let bannerTimer = null;
     function announce(msg, kind) {
@@ -1260,6 +1281,10 @@
 
       // Volume (don't clobber slider while user is actively dragging it)
       $('vol-current').textContent = s.volume != null ? String(s.volume) : '—';
+      $('vol-summary-badge').textContent = s.volume != null ? `Vol ${s.volume}` : 'Vol —';
+      $('vol-summary-sub').textContent = s.volume === 0
+        ? 'Currently muted (0/10) — tap to change'
+        : (s.volume != null ? `Buzzer level ${s.volume}/10 — tap to change` : 'Buzzer level — connect to read');
       if (s.volume != null && document.activeElement !== volSlider) {
         volSlider.value = String(s.volume);
         volOut.value = String(s.volume);
@@ -1281,6 +1306,11 @@
           li.append(tm, document.createTextNode(ev.text));
           ol.appendChild(li);
         });
+        const evs = s.events || [];
+        const lastEv = evs.length ? evs[evs.length - 1] : null;
+        $('log-summary-badge').textContent = String(evs.length);
+        $('log-summary-sub').textContent = lastEv ? `${lastEv.ts} ${lastEv.text}` : 'No events yet';
+        $('log-summary-sub').title = lastEv ? `${lastEv.ts} ${lastEv.text}` : '';
       }
 
       // Collect chart samples while connected and telemetry flowing
