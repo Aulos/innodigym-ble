@@ -1083,6 +1083,7 @@
           const im = document.createElement('img');
           im.className = 'wo-thumb'; im.loading = 'lazy'; im.alt = ex.name;
           im.src = resolveImageUrl(ex.image);
+          if (ex.image_mirror) im.style.transform = 'scaleX(-1)';
           el.appendChild(im);
         }
         const txt = document.createElement('div');
@@ -1099,7 +1100,7 @@
       renderWoPreview();
     });
 
-    function addWoRow(exName, mode, weight, reps, rest, repSource, image) {
+    function addWoRow(exName, mode, weight, reps, rest, repSource, image, imageMirror) {
       const tbody = $('wo-rows-body');
       const tr = document.createElement('tr');
       tr.className = 'wo-row';
@@ -1139,12 +1140,20 @@
       upBtn.type = 'button'; upBtn.className = 'wo-img-up'; upBtn.textContent = 'Upload';
       const fileInp = document.createElement('input');
       fileInp.type = 'file'; fileInp.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg'; fileInp.hidden = true;
+      const mirLbl = document.createElement('label');
+      mirLbl.className = 'inline small'; mirLbl.style.whiteSpace = 'nowrap';
+      mirLbl.title = 'Mirror image horizontally (flips left/right orientation)';
+      const mirChk = document.createElement('input');
+      mirChk.type = 'checkbox'; mirChk.dataset.kind = 'image_mirror'; mirChk.checked = !!imageMirror;
+      mirLbl.append(mirChk, document.createTextNode(' Mirror'));
       const syncThumb = () => {
         const u = resolveImageUrl(imgInp.value);
         thumb.hidden = !u;
+        thumb.style.transform = mirChk.checked ? 'scaleX(-1)' : '';
         if (u && thumb.dataset.u !== u) { thumb.dataset.u = u; thumb.src = u; }
         if (!u) { thumb.dataset.u = ''; thumb.removeAttribute('src'); }
       };
+      mirChk.addEventListener('change', syncThumb);
       thumb.addEventListener('error', () => { thumb.hidden = true; });
       imgInp.addEventListener('input', syncThumb);
       upBtn.addEventListener('click', () => fileInp.click());
@@ -1167,7 +1176,7 @@
         finally { upBtn.disabled = false; upBtn.textContent = 'Upload'; fileInp.value = ''; }
       });
       syncThumb();
-      wrap.append(thumb, imgInp, upBtn, fileInp);
+      wrap.append(thumb, imgInp, upBtn, mirLbl, fileInp);
       tdImg.appendChild(wrap);
 
       tr.append(c1.td, tdM, c3.td, c4.td, c5.td, tdImg, tdR);
@@ -1182,7 +1191,7 @@
       const tbody = $('wo-rows-body');
       tbody.textContent = '';
       if (plan) {
-        plan.exercises.forEach((ex) => ex.sets.forEach((s) => addWoRow(ex.name, ex.mode, s.weight_kg, s.reps, s.rest_s, ex.rep_source || 'max', ex.image || '')));
+        plan.exercises.forEach((ex) => ex.sets.forEach((s) => addWoRow(ex.name, ex.mode, s.weight_kg, s.reps, s.rest_s, ex.rep_source || 'max', ex.image || '', !!ex.image_mirror)));
       } else {
         addWoRow('Chest Press', 'standard', 5, 8, 60);
         addWoRow('Chest Press', 'standard', 5, 8, 60);
@@ -1211,17 +1220,19 @@
       const exercises = [];
       for (const tr of rows) {
         const vals = {};
-        tr.querySelectorAll('input[data-kind], select[data-kind]').forEach((el) => { vals[el.dataset.kind] = el.value; });
+        tr.querySelectorAll('input[data-kind], select[data-kind]').forEach((el) => { vals[el.dataset.kind] = el.type === 'checkbox' ? el.checked : el.value; });
         const name = String(vals.name || '').trim();
         if (!name) { announce('Every row needs an exercise name.', 'error'); return; }
         const s = { weight_kg: Number(vals.weight), reps: Number(vals.reps), rest_s: Number(vals.rest) };
         const image = String(vals.image || '').trim();
         const repSource = tr.dataset.repSource || 'max';
+        const mirror = !!vals.image_mirror;
         const last = exercises[exercises.length - 1];
-        if (last && last.name === name && last.mode === vals.mode && (last.image || '') === image && (last.rep_source || 'max') === repSource) last.sets.push(s);
+        if (last && last.name === name && last.mode === vals.mode && (last.image || '') === image && (last.rep_source || 'max') === repSource && !!last.image_mirror === mirror) last.sets.push(s);
         else {
           const exObj = { name, mode: vals.mode, rep_source: repSource, sets: [s] };
           if (image) exObj.image = image;
+          if (mirror) exObj.image_mirror = true;
           exercises.push(exObj);
         }
       }
@@ -1313,6 +1324,7 @@
           refCard.hidden = false;
           refImg.alt = `${w.exercise_name || 'Exercise'} reference`;
           if (refImg.dataset.u !== imgSrc) { refImg.dataset.u = imgSrc; refImg.src = imgSrc; }
+          refImg.style.transform = w.image_mirror ? 'scaleX(-1)' : '';
           $('wo-ref-cap').textContent = w.phase === 'rest'
             ? `Up next: ${w.exercise_name} (reference during rest)`
             : `${w.exercise_name} — reference`;

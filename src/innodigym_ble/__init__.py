@@ -4,7 +4,7 @@ from .protocol import MODE_STANDARD, MODE_ECCENTRIC, MODE_CHAIN, MODE_GEAR, MODE
 from .models import DeviceFamily, ModelHint, classify_ble_advertisement, family_for_device_type
 from .client import InnodigymClient
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 __all__ = [
     "InnodigymClient", "DeviceFamily", "ModelHint",
     "classify_ble_advertisement", "family_for_device_type",

@@ -175,6 +175,11 @@ def validate_plan(data: Any) -> Dict[str, Any]:
         image_ref = clean_image_ref(ex.get("image"), f"exercises[{i}].image")
         if image_ref:
             ex_out["image"] = image_ref
+        mirror_val = ex.get("image_mirror", False)
+        if not isinstance(mirror_val, bool):
+            raise ValueError(f"exercises[{i}].image_mirror must be a boolean")
+        if mirror_val:
+            ex_out["image_mirror"] = True
         exercises.append(ex_out)
 
     out: Dict[str, Any] = {"id": pid, "name": name, "exercises": exercises}
@@ -692,6 +697,7 @@ class WorkoutEngine:
             "exercise_index": self.ex_idx,
             "exercise_name": ex["name"] if ex else "",
             "image": ex.get("image") if ex else None,
+            "image_mirror": bool(ex.get("image_mirror", False)) if ex else False,
             "mode": ex["mode"] if ex else None,
             "set_in_exercise": (self.set_idx + 1) if ex else 0,
             "exercise_set_count": ex_count,

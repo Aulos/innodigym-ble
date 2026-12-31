@@ -69,6 +69,43 @@ class ImageValidationTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError, msg=bad):
                 validate_plan(_plan_with_image(bad))
 
+    def test_image_mirror_validation_and_persistence(self):
+        base_ex = {"name": "Move", "sets": [{"weight_kg": 5, "reps": 8}], "image": "x.svg"}
+        p_default = validate_plan({"name": "M", "exercises": [base_ex]})
+        self.assertNotIn("image_mirror", p_default["exercises"][0])
+
+        ex_mir = dict(base_ex, image_mirror=True)
+        ex_norm = dict(base_ex, name="Move R", image_mirror=False)
+        p2 = validate_plan({"name": "M", "exercises": [ex_mir, ex_norm]})
+        self.assertIs(p2["exercises"][0]["image_mirror"], True)
+        self.assertNotIn("image_mirror", p2["exercises"][1])
+
+        for bad in ("true", 1, 0, None):
+            with self.assertRaises(ValueError):
+                validate_plan({"name": "M", "exercises": [dict(base_ex, image_mirror=bad)]})
+
+    async def test_mirror_round_trip_and_snapshot(self):
+        async def noop(*args, **kwargs):
+            return None
+
+        with tempfile.TemporaryDirectory() as tmp:
+            eng = WorkoutEngine(tmp, is_connected=lambda: True, apply_weight=noop, unload=noop)
+            saved = eng.save_plan({
+                "id": "mirplan1",
+                "name": "Mir",
+                "exercises": [
+                    {"name": "L", "rep_source": "left", "image": "a.svg", "image_mirror": False, "sets": [{"weight_kg": 3, "reps": 8}]},
+                    {"name": "R", "rep_source": "right", "image": "a.svg", "image_mirror": True, "sets": [{"weight_kg": 3, "reps": 8}]},
+                ],
+            })
+            self.assertNotIn("image_mirror", saved["exercises"][0])
+            self.assertIs(saved["exercises"][1]["image_mirror"], True)
+            eng2 = WorkoutEngine(tmp, is_connected=lambda: True, apply_weight=noop, unload=noop)
+            reloaded = eng2.find_plan("mirplan1")
+            self.assertIs(reloaded["exercises"][1]["image_mirror"], True)
+            await eng2.start("mirplan1")
+            self.assertIs(eng2.snapshot()["image_mirror"], False)
+
     async def test_snapshot_exposes_current_and_next_rest_image(self):
         async def noop(*args, **kwargs):
             return None
@@ -167,11 +204,33 @@ class ImageHttpTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(b"NETSCAPE2.0", body, name)
             self.assertTrue((BUNDLED / name).is_file())
 
+    async def test_http_plan_image_mirror_round_trip(self):
+        plan = {
+            "id": "wcs_mirror_test",
+            "name": "WCS mirror",
+            "exercises": [
+                {"name": "Move L", "rep_source": "left", "image": "anim.svg", "sets": [{"weight_kg": 3, "reps": 8}]},
+                {"name": "Move P", "rep_source": "right", "image": "anim.svg", "image_mirror": True, "sets": [{"weight_kg": 3, "reps": 8}]},
+            ],
+        }
+        r = await self.client.post("/api/workouts/save", json={"plan": plan})
+        self.assertEqual(r.status, 200)
+        d = await r.json()
+        self.assertTrue(d["ok"])
+        saved = d["plan"]["exercises"]
+        self.assertNotIn("image_mirror", saved[0])
+        self.assertIs(saved[1]["image_mirror"], True)
+
+        # Non-boolean image_mirror rejected via HTTP
+        bad = dict(plan, exercises=[{"name": "Move", "image_mirror": "yes", "sets": [{"weight_kg": 3, "reps": 8}]}])
+        r2 = await self.client.post("/api/workouts/save", json={"plan": bad})
+        self.assertEqual(r2.status, 400)
+
     async def test_state_exposes_version(self):
         r = await self.client.get("/api/state")
         d = await r.json()
         self.assertEqual(d["version"], __version__)
-        self.assertEqual(__version__, "0.3.1")
+        self.assertEqual(__version__, "0.3.2")
 
 
 if __name__ == "__main__":
