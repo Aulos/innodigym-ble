@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "innodigym-ble"
-version = "0.3.3"
+version = "0.3.4"
 description = "Async Python BLE library and CLI for Innodigym smart gyms (P1 Max/Plus/Lite and Omni read-only) using Bleak"
 readme = "README.md"
 requires-python = ">=3.10"

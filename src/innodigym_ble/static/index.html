@@ -332,15 +332,16 @@
           <button type="button" id="wo-del-btn">Delete</button>
         </div>
         <div class="btn-row" style="margin-block-start:0.45rem;">
-          <button type="button" id="wo-export-one">Export selected</button>
-          <button type="button" id="wo-export-all">Export all</button>
-          <button type="button" id="wo-import-btn">Import JSON…</button>
+          <button type="button" id="wo-export-one" title="Download a .zip archive containing this plan and all its image/animation files">Export selected (.zip)</button>
+          <button type="button" id="wo-export-all" title="Download a .zip archive containing all saved plans and their image/animation files">Export all (.zip)</button>
+          <button type="button" id="wo-export-json" title="Download plans only as plain JSON (without image files)">Export JSON</button>
+          <button type="button" id="wo-import-btn" title="Import a .zip workout archive (restores images/animations too) or a .json plan file">Import ZIP / JSON…</button>
           <select id="wo-import-mode" aria-label="Import duplicate ID handling" title="What to do when an imported plan ID already exists (built-in IDs are never overwritten)">
             <option value="rename">Rename duplicates</option>
             <option value="skip">Skip duplicates</option>
             <option value="overwrite">Overwrite same ID</option>
           </select>
-          <input type="file" id="wo-import-file" accept=".json,application/json" hidden>
+          <input type="file" id="wo-import-file" accept=".zip,.json,application/zip,application/json" hidden>
         </div>
 
         <div id="wo-builder" hidden style="margin-block-start:1rem;border:1px solid var(--border);border-radius:10px;padding:0.85rem;background:var(--panel-2);">
@@ -1280,26 +1281,63 @@
       setTimeout(() => URL.revokeObjectURL(url), 2000);
     }
 
+    function saveBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }
+
+    function dispositionFilename(r, fallback) {
+      const m = (r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/);
+      return m ? m[1] : fallback;
+    }
+
+    async function postRaw(url, body, contentType) {
+      const target = API_BASE + url.replace(/^\/+/, '');
+      const res = await fetch(target, { method: 'POST', headers: { 'Content-Type': contentType }, body });
+      let data;
+      try { data = await res.json(); }
+      catch (e) { data = { ok: false, error: `Server returned HTTP ${res.status}` }; }
+      if (data.state) render(data.state);
+      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
     $('wo-export-one').addEventListener('click', async () => {
       try {
         if (!woSelectedPlanId) { announce('Select a workout plan first.', 'error'); return; }
-        const r = await fetch(API_BASE + 'api/workouts/export?id=' + encodeURIComponent(woSelectedPlanId));
-        const d = await r.json();
-        if (!r.ok || !d.plans) throw new Error(d.error || `Export failed (HTTP ${r.status})`);
-        const safeName = String(woSelectedPlanId).replace(/[^A-Za-z0-9_.-]/g, '_');
-        downloadJsonObject(d, `innodigym-workout-${safeName}.json`);
-        announce('Exported selected workout plan as JSON.', 'success');
+        const r = await fetch(API_BASE + 'api/workouts/export.zip?id=' + encodeURIComponent(woSelectedPlanId));
+        if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || `Export failed (HTTP ${r.status})`); }
+        const nImgs = r.headers.get('X-Exported-Images') || '0';
+        saveBlob(await r.blob(), dispositionFilename(r, 'innodigym-workout.zip'));
+        announce(`Exported selected plan + ${nImgs} image/animation file(s) in a ZIP archive.`, 'success');
       } catch (err) { announce(err.message, 'error'); }
     });
 
     $('wo-export-all').addEventListener('click', async () => {
       try {
+        const r = await fetch(API_BASE + 'api/workouts/export.zip');
+        if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || `Export failed (HTTP ${r.status})`); }
+        const nPlans = Number(r.headers.get('X-Exported-Plans') || '0');
+        const nImgs = Number(r.headers.get('X-Exported-Images') || '0');
+        if (!nPlans) { announce('No saved custom plans to export yet. Use Export selected (.zip) to export a specific plan (including starter plans).'); return; }
+        saveBlob(await r.blob(), dispositionFilename(r, 'innodigym-workouts-export.zip'));
+        announce(`Exported ${nPlans} saved plan(s) + ${nImgs} image/animation file(s) in a ZIP archive.`, 'success');
+      } catch (err) { announce(err.message, 'error'); }
+    });
+
+    $('wo-export-json').addEventListener('click', async () => {
+      try {
         const r = await fetch(API_BASE + 'api/workouts/export');
         const d = await r.json();
         if (!r.ok || !d.plans) throw new Error(d.error || `Export failed (HTTP ${r.status})`);
-        if (!d.plans.length) { announce('No saved custom plans to export yet. Use Export selected to export a specific plan (including starter plans).'); return; }
+        if (!d.plans.length) { announce('No saved custom plans to export yet. Use Export selected (.zip) to export a specific plan (including starter plans).'); return; }
         downloadJsonObject(d, 'innodigym-workouts-export.json');
-        announce(`Exported ${d.plans.length} saved workout plan(s).`, 'success');
+        announce(`Exported ${d.plans.length} saved workout plan(s) as JSON (without image files).`, 'success');
       } catch (err) { announce(err.message, 'error'); }
     });
 
@@ -1309,18 +1347,35 @@
       const f = inp.files && inp.files[0];
       if (!f) return;
       try {
-        const text = await f.text();
-        let parsed;
-        try { parsed = JSON.parse(text); }
-        catch (e) { throw new Error('Selected file is not valid JSON.'); }
-        const d = await postJSON('/api/workouts/import', { data: parsed, on_conflict: $('wo-import-mode').value });
+        const buf = await f.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        const isZip = (f.name || '').toLowerCase().endsWith('.zip') || (bytes[0] === 0x50 && bytes[1] === 0x4B);
+        let d;
+        if (isZip) {
+          const mode = encodeURIComponent($('wo-import-mode').value);
+          d = await postRaw('/api/workouts/import?on_conflict=' + mode, buf, 'application/zip');
+        } else {
+          let parsed;
+          try { parsed = JSON.parse(new TextDecoder().decode(buf)); }
+          catch (e) { throw new Error('Selected file is not valid JSON (choose a .zip workout archive or .json file).'); }
+          d = await postJSON('/api/workouts/import', { data: parsed, on_conflict: $('wo-import-mode').value });
+        }
         await loadWoOverview();
         if ((d.plan_ids || []).length) {
           woSelectedPlanId = d.plan_ids[0];
           renderWoPicker();
         }
-        const msg = `Import done: ${d.imported} added, ${d.renamed} renamed (duplicate IDs), ${d.overwritten} overwritten, ${d.skipped} skipped.`;
-        announce(msg, (d.imported + d.renamed + d.overwritten) > 0 ? 'success' : undefined);
+        const changed = (d.imported || 0) + (d.renamed || 0) + (d.overwritten || 0);
+        let msg = `Import done: ${d.imported} added, ${d.renamed} renamed (duplicate IDs), ${d.overwritten} overwritten, ${d.skipped} skipped.`;
+        if ((d.images_imported || 0) + (d.images_reused || 0) > 0) {
+          msg += ` Images: ${d.images_imported || 0} restored, ${d.images_reused || 0} already present.`;
+        }
+        let kind = changed > 0 ? 'success' : undefined;
+        if ((d.missing_images || []).length) {
+          msg += ` ⚠ ${d.missing_images.length} referenced image file(s) are not on this server — re-upload them in Edit plan.`;
+          kind = undefined;
+        }
+        announce(msg, kind);
       } catch (err) { announce(err.message, 'error'); }
       finally { inp.value = ''; }
     });

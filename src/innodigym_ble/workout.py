@@ -333,17 +333,8 @@ class WorkoutEngine:
             p.pop("builtin", None)
         return {"format": IMPORT_EXPORT_FORMAT, "version": IMPORT_EXPORT_VERSION, "plans": plans}
 
-    def import_plans(self, raw_data: Any, on_conflict: str = "rename") -> Dict[str, Any]:
-        """Validate and import workout plans atomically.
-
-        Accepts an export envelope ({"format": "innodigym-workouts", "plans": [...]}), a bare list of
-        plans, a single plan object ({"name": ..., "exercises": [...]}), or a wrapper ({"data": ...}).
-        on_conflict: 'rename' (default, never overwrites), 'skip', or 'overwrite' (by plan id).
-        """
-        on_conflict = str(on_conflict or "rename").lower()
-        if on_conflict not in IMPORT_CONFLICT_MODES:
-            raise ValueError(f"on_conflict must be one of {', '.join(IMPORT_CONFLICT_MODES)}")
-
+    def validate_import_plans(self, raw_data: Any) -> List[Dict[str, Any]]:
+        """Validate and normalize an import payload without mutating any state or writing files."""
         payload = raw_data
         for _ in range(3):
             if isinstance(payload, dict) and "plans" not in payload and "exercises" not in payload:
@@ -390,6 +381,20 @@ class WorkoutEngine:
                 raise ValueError(f"plans[{i}]: {e}") from None
             p.pop("builtin", None)
             validated.append(p)
+        return validated
+
+    def import_plans(self, raw_data: Any, on_conflict: str = "rename") -> Dict[str, Any]:
+        """Validate and import workout plans atomically.
+
+        Accepts an export envelope ({"format": "innodigym-workouts", "plans": [...]}), a bare list of
+        plans, a single plan object ({"name": ..., "exercises": [...]}), or a wrapper ({"data": ...}).
+        on_conflict: 'rename' (default, never overwrites), 'skip', or 'overwrite' (by plan id).
+        """
+        on_conflict = str(on_conflict or "rename").lower()
+        if on_conflict not in IMPORT_CONFLICT_MODES:
+            raise ValueError(f"on_conflict must be one of {', '.join(IMPORT_CONFLICT_MODES)}")
+
+        validated = self.validate_import_plans(raw_data)
 
         assigned = set(self._saved.keys()) | {bp["id"] for bp in STARTER_PLANS}
         items_out: List[Dict[str, str]] = []

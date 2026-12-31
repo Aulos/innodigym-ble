@@ -21,6 +21,7 @@ import argparse
 import asyncio
 import base64
 import binascii
+import io
 import json
 import logging
 import os
@@ -28,9 +29,10 @@ import re
 import time
 import uuid
 import xml.etree.ElementTree as ET
+import zipfile
 from collections import deque
 from contextlib import suppress
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, List, Optional, Set
 from urllib.parse import urlsplit
 
@@ -38,7 +40,7 @@ from aiohttp import web
 
 from . import __version__, protocol as p
 from .client import InnodigymClient, scan_innodigym, telemetry_to_dict
-from .workout import IMAGE_NAME_RE, WorkoutEngine
+from .workout import IMAGE_EXTS, IMAGE_NAME_RE, WorkoutEngine
 
 logger = logging.getLogger("innodigym_ble.web")
 
@@ -726,6 +728,8 @@ async def handle_workout_action(request: web.Request) -> web.Response:
 
 
 async def handle_workouts_export(request: web.Request) -> web.Response:
+    if request.query.get("format", "").lower() == "zip":
+        return await handle_workouts_export_zip(request)
     bridge: GymBridge = request.app[BRIDGE_KEY]
     pid = request.query.get("id") or None
     include_presets = request.query.get("presets", "").lower() in ("1", "true", "yes")
@@ -741,22 +745,62 @@ async def handle_workouts_export(request: web.Request) -> web.Response:
     )
 
 
+async def handle_workouts_export_zip(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    pid = request.query.get("id") or None
+    include_presets = request.query.get("presets", "").lower() in ("1", "true", "yes")
+    data = bridge.workouts.export_plans(plan_id=pid, include_presets=include_presets)
+    blob, n_imgs, missing = _build_export_zip(bridge, data)
+    if pid:
+        safe = re.sub(r"[^A-Za-z0-9_.-]", "_", pid)[:40]
+        fname = f"innodigym-workout-{safe}.zip"
+    else:
+        fname = "innodigym-workouts-export.zip"
+    return web.Response(
+        body=blob,
+        content_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{fname}"',
+            "Cache-Control": "no-store",
+            "X-Exported-Plans": str(len(data["plans"])),
+            "X-Exported-Images": str(n_imgs),
+            "X-Exported-Missing-Images": str(len(missing)),
+        },
+    )
+
+
 async def handle_workouts_import(request: web.Request) -> web.Response:
     bridge: GymBridge = request.app[BRIDGE_KEY]
+    if request.content_length is not None and request.content_length > MAX_ARCHIVE_BYTES:
+        raise ValueError("Import payload too large (maximum 64 MB archive).")
     raw_bytes = await request.read()
     if not raw_bytes:
-        raise ValueError("Import body is empty — send workout JSON.")
+        raise ValueError("Import body is empty — send a workout .zip archive or .json file.")
+
+    on_conflict = request.query.get("on_conflict") or "rename"
+
+    if raw_bytes[:2] == b"PK":
+        result = _import_export_zip(bridge, raw_bytes, on_conflict)
+        total_changed = result["imported"] + result["renamed"] + result["overwritten"]
+        if total_changed or result["images_imported"]:
+            bridge._record(
+                f"Imported workout archive ({total_changed} plans saved, "
+                f"{result['images_imported']} new images, {result['skipped']} plans skipped)"
+            )
+            bridge._broadcast()
+        return _ok(bridge, **result)
+
     if len(raw_bytes) > 8 * 1024 * 1024:
-        raise ValueError("Import payload too large (maximum 8 MB).")
+        raise ValueError("JSON import payload too large (maximum 8 MB).")
     try:
         body = json.loads(raw_bytes.decode("utf-8-sig"))
     except (ValueError, UnicodeDecodeError):
-        raise ValueError("Import body must be valid JSON.") from None
+        raise ValueError("Import body must be valid JSON (or upload a .zip archive).") from None
 
-    on_conflict = request.query.get("on_conflict") or "rename"
     if isinstance(body, dict) and "on_conflict" in body:
         on_conflict = str(body["on_conflict"])
     result = bridge.workouts.import_plans(body, on_conflict=on_conflict)
+    result.update({"images_imported": 0, "images_reused": 0, "missing_images": []})
     total_changed = result["imported"] + result["renamed"] + result["overwritten"]
     if total_changed:
         bridge._record(f"Imported workout plans ({total_changed} saved, {result['skipped']} skipped)")
@@ -909,6 +953,9 @@ def sanitize_svg(raw: bytes) -> bytes:
 
 
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
+MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
+MAX_ARCHIVE_UNCOMPRESSED = 160 * 1024 * 1024
+MAX_ARCHIVE_ENTRIES = 1000
 BUNDLED_IMAGES_DIR = Path(__file__).parent / "static" / "exercise_images"
 
 
@@ -935,11 +982,15 @@ def _safe_image_path(base: Path, name: str) -> Optional[Path]:
     return cand if cand.is_file() else None
 
 
+def find_image_file(bridge: "GymBridge", name: str) -> Optional[Path]:
+    user_dir = Path(bridge.workouts.data_dir) / "images"
+    return _safe_image_path(user_dir, name) or _safe_image_path(BUNDLED_IMAGES_DIR, name)
+
+
 async def handle_image_get(request: web.Request) -> web.Response:
     bridge: GymBridge = request.app[BRIDGE_KEY]
     name = request.match_info["name"]
-    user_dir = Path(bridge.workouts.data_dir) / "images"
-    path = _safe_image_path(user_dir, name) or _safe_image_path(BUNDLED_IMAGES_DIR, name)
+    path = find_image_file(bridge, name)
     if path is None:
         raise web.HTTPNotFound()
     mime = _IMAGE_MIMES[Path(name).suffix.lower()]
@@ -989,6 +1040,207 @@ async def handle_image_upload(request: web.Request) -> web.Response:
     return _ok(bridge, name=fname, mime=mime, url=f"api/images/{fname}")
 
 
+def _is_local_image_name(ref: Any) -> bool:
+    return (
+        isinstance(ref, str)
+        and bool(IMAGE_NAME_RE.match(ref))
+        and ".." not in ref
+        and not ref.startswith(".")
+        and Path(ref).suffix.lower() in IMAGE_EXTS
+    )
+
+
+def _build_export_zip(bridge: "GymBridge", data: Dict[str, Any]) -> tuple[bytes, int, List[str]]:
+    """Build a portable .zip with workouts.json plus all referenced local image/animation files."""
+    local_refs: List[str] = []
+    for p in data["plans"]:
+        for ex in p["exercises"]:
+            ref = ex.get("image")
+            if _is_local_image_name(ref) and ref not in local_refs:
+                local_refs.append(ref)
+
+    found: List[tuple[str, Path]] = []
+    missing: List[str] = []
+    total_size = 0
+    for name in local_refs:
+        p = find_image_file(bridge, name)
+        if p is None:
+            missing.append(name)
+            continue
+        sz = p.stat().st_size
+        total_size += sz
+        if total_size > MAX_ARCHIVE_UNCOMPRESSED:
+            raise ValueError("Workout export archive exceeds maximum uncompressed size.")
+        found.append((name, p))
+
+    meta = dict(data)
+    meta["images"] = [n for n, _ in found]
+    meta["missing_images"] = missing
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("workouts.json", json.dumps(meta, indent=2, ensure_ascii=False).encode("utf-8"))
+        for name, p in found:
+            zf.writestr(f"images/{name}", p.read_bytes())
+    return buf.getvalue(), len(found), missing
+
+
+def _zip_member_safe(name: str) -> bool:
+    if not name or name.startswith("/") or "\\" in name:
+        return False
+    pp = PurePosixPath(name)
+    return ".." not in pp.parts and not pp.is_absolute()
+
+
+def _read_zip_member(zf: zipfile.ZipFile, zi: zipfile.ZipInfo, cap: int) -> bytes:
+    with zf.open(zi, "r") as f:
+        data = f.read(cap + 1)
+    if len(data) > cap:
+        raise ValueError(f"Archive member '{zi.filename}' exceeds allowed size limit.")
+    return data
+
+
+def _verify_archive_image_bytes(name: str, b: bytes) -> bytes:
+    """Apply the exact same validation as single-file upload (magic-byte sniff for raster, sanitizer for SVG)."""
+    ext = Path(name).suffix.lower()
+    if ext == ".svg":
+        return sanitize_svg(b)
+    sniff_ext, _ = _sniff_image(b)
+    if _IMAGE_MIMES[sniff_ext] != _IMAGE_MIMES[ext]:
+        raise ValueError(f"Archived image '{name}' content does not match its file extension.")
+    return b  # unmodified raster bytes preserve GIF/WebP animation frames exactly
+
+
+def _import_export_zip(bridge: "GymBridge", raw_bytes: bytes, on_conflict: str) -> Dict[str, Any]:
+    if len(raw_bytes) > MAX_ARCHIVE_BYTES:
+        raise ValueError("ZIP archive too large (maximum 64 MB compressed).")
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw_bytes), "r")
+    except zipfile.BadZipFile:
+        raise ValueError("Invalid or corrupted ZIP archive.") from None
+
+    with zf:
+        infos = zf.infolist()
+        if len(infos) > MAX_ARCHIVE_ENTRIES:
+            raise ValueError(f"Archive contains too many entries (maximum {MAX_ARCHIVE_ENTRIES}).")
+        declared_total = sum(max(0, zi.file_size) for zi in infos)
+        if declared_total > MAX_ARCHIVE_UNCOMPRESSED:
+            raise ValueError("Archive uncompressed contents exceed size limit.")
+
+        json_cands = [
+            zi for zi in infos
+            if not zi.is_dir() and _zip_member_safe(zi.filename)
+            and (zi.filename == "workouts.json" or zi.filename.endswith("/workouts.json"))
+        ]
+        if not json_cands:
+            raise ValueError("Archive must contain a workouts.json file.")
+        jzi = min(json_cands, key=lambda z: (0 if z.filename == "workouts.json" else 1, len(z.filename)))
+        base_prefix = jzi.filename[: -len("workouts.json")]
+        raw_json = _read_zip_member(zf, jzi, 8 * 1024 * 1024)
+        try:
+            parsed_json = json.loads(raw_json.decode("utf-8-sig"))
+        except (ValueError, UnicodeDecodeError):
+            raise ValueError("workouts.json inside the archive is not valid JSON.") from None
+
+        # Validate ALL plans before touching disk (atomicity across plans + images)
+        validated = bridge.workouts.validate_import_plans(parsed_json)
+
+        img_prefix = f"{base_prefix}images/"
+        img_map: Dict[str, zipfile.ZipInfo] = {}
+        for zi in infos:
+            if zi.is_dir() or zi.filename.endswith("/") or not _zip_member_safe(zi.filename):
+                continue  # silently ignore zip-slip / __MACOSX / absolute entries
+            if not zi.filename.startswith(img_prefix):
+                continue
+            rel = zi.filename[len(img_prefix):]
+            if "/" in rel or not _is_local_image_name(rel):
+                continue
+            if rel not in img_map:
+                img_map[rel] = zi
+
+        # Verify & sanitize ALL image bytes in memory BEFORE writing any files
+        verified_images: List[tuple[str, bytes]] = []
+        for rel, zi in img_map.items():
+            b = _read_zip_member(zf, zi, MAX_IMAGE_BYTES)
+            clean_b = _verify_archive_image_bytes(rel, b)
+            verified_images.append((rel, clean_b))
+
+    # Resolve filename collisions in user images dir (dedupe identical bytes, rename differing bytes)
+    user_dir = Path(bridge.workouts.data_dir) / "images"
+    ref_map: Dict[str, str] = {}
+    pending_writes: List[tuple[Path, bytes]] = []
+    images_written = 0
+    images_reused = 0
+
+    for name, b in verified_images:
+        target = user_dir / name
+        if target.is_file() and target.read_bytes() == b:
+            ref_map[name] = name
+            images_reused += 1
+        elif not target.exists():
+            bp = _safe_image_path(BUNDLED_IMAGES_DIR, name)
+            if bp is not None and bp.read_bytes() == b:
+                ref_map[name] = name
+                images_reused += 1
+            else:
+                ref_map[name] = name
+                pending_writes.append((target, b))
+                images_written += 1
+        else:
+            stem = Path(name).stem[:40]
+            suf = Path(name).suffix.lower()
+            nn = f"{stem}_{uuid.uuid4().hex[:8]}{suf}"
+            while (user_dir / nn).exists():
+                nn = f"{stem}_{uuid.uuid4().hex[:8]}{suf}"
+            ref_map[name] = nn
+            pending_writes.append((user_dir / nn, b))
+            images_written += 1
+
+    if pending_writes:
+        user_dir.mkdir(parents=True, exist_ok=True)
+        for target, b in pending_writes:
+            tmp_p = target.with_name(target.name + f".tmp{uuid.uuid4().hex[:6]}")
+            try:
+                tmp_p.write_bytes(b)
+                os.replace(tmp_p, target)
+            except OSError:
+                with suppress(OSError):
+                    tmp_p.unlink()
+                raise
+
+    mapped_plans: List[Dict[str, Any]] = []
+    for p in validated:
+        np = dict(p)
+        mapped_ex = []
+        for ex in p["exercises"]:
+            e2 = dict(ex)
+            if ex.get("image") in ref_map:
+                e2["image"] = ref_map[ex["image"]]
+            mapped_ex.append(e2)
+        np["exercises"] = mapped_ex
+        mapped_plans.append(np)
+
+    res = bridge.workouts.import_plans({"plans": mapped_plans}, on_conflict=on_conflict)
+
+    missing: Set[str] = set()
+    for pid in res["plan_ids"]:
+        try:
+            sp = bridge.workouts.find_plan(pid)
+        except ValueError:
+            continue
+        for ex in sp["exercises"]:
+            im = ex.get("image")
+            if _is_local_image_name(im) and find_image_file(bridge, im) is None:
+                missing.add(im)
+
+    return {
+        **res,
+        "images_imported": images_written,
+        "images_reused": images_reused,
+        "missing_images": sorted(missing),
+    }
+
+
 async def _on_startup(app: web.Application) -> None:
     bridge: GymBridge = app[BRIDGE_KEY]
     if bridge.default_address:
@@ -1011,7 +1263,7 @@ async def _on_cleanup(app: web.Application) -> None:
 
 
 def create_app(bridge: Optional[GymBridge] = None) -> web.Application:
-    app = web.Application(middlewares=[security_middleware, api_error_middleware], client_max_size=8 * 1024 * 1024)
+    app = web.Application(middlewares=[security_middleware, api_error_middleware], client_max_size=64 * 1024 * 1024)
     app[BRIDGE_KEY] = bridge or GymBridge()
     app.router.add_get("/", handle_index)
     app.router.add_get("/api/state", handle_state)
@@ -1025,6 +1277,7 @@ def create_app(bridge: Optional[GymBridge] = None) -> web.Application:
     app.router.add_post("/api/volume", handle_volume)
     app.router.add_get("/api/workouts", handle_workouts_overview)
     app.router.add_get("/api/workouts/export", handle_workouts_export)
+    app.router.add_get("/api/workouts/export.zip", handle_workouts_export_zip)
     app.router.add_post("/api/workouts/import", handle_workouts_import)
     app.router.add_post("/api/workouts/save", handle_workouts_save)
     app.router.add_post("/api/workouts/delete", handle_workouts_delete)
