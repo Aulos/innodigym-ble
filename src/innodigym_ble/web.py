@@ -2,7 +2,7 @@
 
 Install & run:
     pip install -e ".[web]"
-    innodigym-web --address 57:4C:54:32:69:C2            # or no --address and scan in UI
+    innodigym-web --address AA:BB:CC:DD:EE:FF            # or no --address and scan in UI
     # open http://127.0.0.1:8080
 
 Safety model (same guards as the CLI, enforced server-side on every request):
