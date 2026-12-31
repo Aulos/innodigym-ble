@@ -74,6 +74,7 @@ class SSEDecoder:
 
 _IMMEDIATE_TOP = ("connected", "loaded", "button_loaded", "session_id", "allow_load", "volume", "address")
 _IMMEDIATE_TEL = ("mode", "reps_l", "reps_r", "set_kg_l", "set_kg_r")
+_IMMEDIATE_WO = ("phase", "reps_done", "target_reached", "paused", "sets_done_count", "set_in_exercise")
 
 
 def push_delay_s(
@@ -96,6 +97,11 @@ def push_delay_s(
     nt = new.get("telemetry") or {}
     for k in _IMMEDIATE_TEL:
         if pt.get(k) != nt.get(k):
+            return 0.0
+    pw = prev.get("workout") or {}
+    nw = new.get("workout") or {}
+    for k in _IMMEDIATE_WO:
+        if pw.get(k) != nw.get(k):
             return 0.0
     return max(0.0, coalesce_s - max(0.0, elapsed_since_last_push_s))
 
@@ -158,6 +164,20 @@ class InnodigymBridgeClient:
 
     async def load(self, confirm: bool = True) -> Dict[str, Any]:
         body = await self._request("POST", "/api/load", {"confirm": bool(confirm)}, timeout=20.0)
+        return self._state_or_raise(body)
+
+    async def get_workouts(self) -> Dict[str, Any]:
+        return await self._request("GET", "/api/workouts", timeout=15.0)
+
+    async def start_workout(self, target: Any, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {"plan_id": target} if isinstance(target, str) else {"plan": target}
+        if config:
+            payload.update(config)
+        body = await self._request("POST", "/api/workout/start", payload, timeout=25.0)
+        return self._state_or_raise(body)
+
+    async def workout_action(self, action: str) -> Dict[str, Any]:
+        body = await self._request("POST", "/api/workout/action", {"action": action}, timeout=25.0)
         return self._state_or_raise(body)
 
     async def connect_machine(self, address: str = "", name_hint: str = "") -> Dict[str, Any]:

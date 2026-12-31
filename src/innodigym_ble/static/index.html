@@ -179,6 +179,11 @@
     ol.event-log { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.86rem; color: var(--muted); max-height: 220px; overflow-y: auto; }
     ol.event-log time { color: var(--accent); margin-inline-end: 0.5rem; }
     code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; }
+    .wo-hero { font-size: 2.7rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.15; }
+    .wo-table-wrap { overflow-x: auto; margin-block-start: 0.6rem; }
+    .wo-table input, .wo-table select { width: 100%; min-width: 5.2rem; min-height: 42px; padding: 0.35rem 0.45rem; font-size: 0.95rem; border-radius: 6px; border: 1px solid #64748b; background: #0d1628; color: var(--text); }
+    .wo-table td:first-child input { min-width: 9rem; }
+    .wo-meta { font-size: 0.9rem; color: var(--muted); }
     .visually-hidden {
       position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
       overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
@@ -291,9 +296,114 @@
       </figure>
     </section>
 
+    <section aria-labelledby="wo-h">
+      <h2 id="wo-h">3. Workouts</h2>
+      <p class="small muted">Guided sets: engine sets target weight between sets (only while unloaded), detects handle load/release, counts reps from machine counter deltas, and tracks rest timers. Starting resistance is via handle button or explicit Load — never automatic.</p>
+
+      <div id="wo-setup">
+        <div class="field" style="margin-block-start:0.7rem;">
+          <label for="wo-select">Workout plan</label>
+          <select id="wo-select"></select>
+        </div>
+        <div id="wo-preview" class="small" style="background:var(--panel-2);padding:0.6rem 0.8rem;border-radius:8px;border:1px solid var(--border);"></div>
+
+        <fieldset style="margin-block-start:0.75rem;">
+          <legend>Workout automation options</legend>
+          <div class="radio-grid">
+            <span><input type="checkbox" id="wo-auto-weight" checked>
+              <label class="inline" for="wo-auto-weight">Auto-set target weight while unloaded</label></span>
+            <span><input type="checkbox" id="wo-auto-unload">
+              <label class="inline" for="wo-auto-unload">Auto-unload on target reps (opt-in)</label></span>
+          </div>
+        </fieldset>
+
+        <div class="btn-row">
+          <button type="button" id="wo-start-btn" class="primary big">▶ Start workout</button>
+          <button type="button" id="wo-new-btn">New plan</button>
+          <button type="button" id="wo-edit-btn">Edit selected</button>
+          <button type="button" id="wo-del-btn">Delete</button>
+        </div>
+
+        <div id="wo-builder" hidden style="margin-block-start:1rem;border:1px solid var(--border);border-radius:10px;padding:0.85rem;background:var(--panel-2);">
+          <form id="wo-builder-form" aria-label="Edit workout plan">
+            <div class="field">
+              <label for="wo-plan-name">Plan name</label>
+              <input type="text" id="wo-plan-name" required maxlength="80" value="My workout">
+            </div>
+            <p class="hint">One row per set. Consecutive rows with the same exercise name &amp; mode are grouped into sets of one exercise (great for warm-up / dropsets with different weights).</p>
+            <div class="wo-table-wrap">
+              <table class="wo-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Exercise</th><th scope="col">Mode</th><th scope="col">kg/cable</th><th scope="col">Reps</th><th scope="col">Rest s</th><th scope="col">Remove</th>
+                  </tr>
+                </thead>
+                <tbody id="wo-rows-body"></tbody>
+              </table>
+            </div>
+            <div class="btn-row">
+              <button type="button" id="wo-add-row">+ Add set row</button>
+              <button type="submit" class="primary">Save plan</button>
+              <button type="button" id="wo-cancel-edit">Cancel</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div id="wo-active" hidden>
+        <div class="badge-row" style="margin-block-start:0.6rem;">
+          <span id="wo-phase-badge" class="badge">READY</span>
+          <span id="wo-paused-badge" class="badge warn" hidden>PAUSED</span>
+          <span id="wo-progress-pill" class="small muted num"></span>
+        </div>
+        <p id="wo-ex-line" style="font-size:1.15rem;font-weight:700;margin-block-end:0.25rem;"></p>
+        <p id="wo-msg" class="small muted"></p>
+
+        <div class="grid-2" style="margin-block-start:0.6rem;">
+          <div class="metric">
+            <dt>Reps this set</dt>
+            <dd class="wo-hero" id="wo-reps-big">—</dd>
+            <progress id="wo-rep-bar" max="10" value="0" aria-label="Reps progress"></progress>
+          </div>
+          <div class="metric" id="wo-rest-card">
+            <dt>Rest remaining</dt>
+            <dd class="wo-hero" id="wo-rest-big">—</dd>
+            <progress id="wo-rest-bar" max="60" value="0" aria-label="Rest timer progress"></progress>
+          </div>
+        </div>
+        <p id="wo-target-line" class="small"></p>
+        <p id="wo-force-line" class="small muted num"></p>
+
+        <div class="btn-row">
+          <button type="button" id="wo-finish-set" class="primary">■ Finish set (Unload)</button>
+          <button type="button" id="wo-skip-rest">Skip rest</button>
+          <button type="button" id="wo-begin-set">Start set (no load)</button>
+          <button type="button" id="wo-load-now" class="danger" hidden>Load now (05 04)</button>
+        </div>
+        <div class="btn-row">
+          <button type="button" id="wo-pause">Pause</button>
+          <button type="button" id="wo-skip-ex">Skip exercise</button>
+          <button type="button" id="wo-stop" class="danger">Stop workout</button>
+          <button type="button" id="wo-dismiss" hidden>Close summary</button>
+        </div>
+
+        <div class="wo-table-wrap">
+          <table class="wo-table">
+            <thead><tr><th scope="col">Exercise</th><th scope="col">kg</th><th scope="col">Reps</th><th scope="col">Peak L/R kg</th><th scope="col">Met</th></tr></thead>
+            <tbody id="wo-results-body"><tr><td colspan="5">No completed sets yet.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <details style="margin-block-start:0.9rem;">
+        <summary>Recent workout sessions</summary>
+        <ul id="wo-history" class="event-log" style="list-style:disc;padding-inline-start:1.2rem;"></ul>
+      </details>
+    </section>
+
     <div class="grid-2">
       <section aria-labelledby="w-h">
-        <h2 id="w-h">3. Resistance &amp; Mode</h2>
+        <h2 id="w-h">4. Resistance &amp; Mode</h2>
         <div class="callout">
           <strong>How loading works:</strong> set weight &amp; mode below while <strong>unloaded</strong>, then press the
           <strong>physical handle button</strong> on the machine to engage resistance. Release/press the handle button to stop,
@@ -355,7 +465,7 @@
 
       <div style="display:grid;gap:1rem;align-content:start;">
         <section aria-labelledby="vol-h">
-          <h2 id="vol-h">4. Buzzer Volume</h2>
+          <h2 id="vol-h">5. Buzzer Volume</h2>
           <form id="volume-form" action="/api/volume" method="post" aria-labelledby="vol-h">
             <div class="field">
               <label for="volume">Volume level (0 = mute, 10 = max) — <output id="volume-out" for="volume">0</output></label>
@@ -370,7 +480,7 @@
         </section>
 
         <section aria-labelledby="log-h">
-          <h2 id="log-h">5. Event Log</h2>
+          <h2 id="log-h">6. Event Log</h2>
           <p class="small muted" id="status-line">Idle.</p>
           <ol id="event-log" class="event-log" aria-label="Recent device events"></ol>
         </section>
@@ -753,6 +863,7 @@
         }
       }
       drawChart();
+      renderWorkout(s);
       const nowPerf = performance.now();
       if (nowPerf - lastSummaryTs > 1500 || !lastSummaryTs) {
         lastSummaryTs = nowPerf;
@@ -862,7 +973,330 @@
     $('samples-details').addEventListener('toggle', updateChartA11y);
     window.addEventListener('resize', drawChart);
 
+    // ---- Guided workouts ----
+    let woOverview = { presets: [], saved: [], history: [] };
+    let woSelectedPlanId = null;
+    let editingPlanId = null;
+    let lastWoSelectSig = '';
+    let lastWoResSig = '';
+    let lastWoHistSig = '';
+    let lastWoPhase = 'idle';
+    let lastWoTarget = false;
+    let audioCtx = null;
+
+    function ensureAudio() {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+      } catch (e) { /* audio optional */ }
+    }
+    function beep(freq = 800, dur = 0.12, delay = 0) {
+      if (!audioCtx) return;
+      try {
+        const t0 = audioCtx.currentTime + delay;
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = 'sine'; o.frequency.value = freq;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(0.15, t0 + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(t0); o.stop(t0 + dur + 0.02);
+      } catch (e) {}
+    }
+    function srSay(text) {
+      announcer.textContent = '';
+      setTimeout(() => { announcer.textContent = text; }, 40);
+    }
+
+    function allPlans() {
+      return [...(woOverview.presets || []).map((p) => ({ ...p, builtin: true })), ...(woOverview.saved || [])];
+    }
+
+    async function loadWoOverview() {
+      try {
+        const r = await fetch(API_BASE + 'api/workouts');
+        const d = await r.json();
+        if (d.workouts) {
+          woOverview = d.workouts;
+          renderWoPicker();
+        }
+      } catch (e) {}
+    }
+
+    function renderWoPicker() {
+      const sel = $('wo-select');
+      const sig = JSON.stringify([woOverview.presets.map((p) => p.id + ':' + p.name), woOverview.saved.map((p) => p.id + ':' + p.name)]);
+      if (sig !== lastWoSelectSig) {
+        lastWoSelectSig = sig;
+        sel.textContent = '';
+        const addGroup = (label, plans) => {
+          if (!plans.length) return;
+          const og = document.createElement('optgroup');
+          og.label = label;
+          plans.forEach((p) => {
+            const o = document.createElement('option');
+            o.value = p.id; o.textContent = p.name;
+            og.appendChild(o);
+          });
+          sel.appendChild(og);
+        };
+        addGroup('Starter plans', woOverview.presets || []);
+        addGroup('Saved plans', woOverview.saved || []);
+      }
+      const plans = allPlans();
+      if (!plans.length) return;
+      const want = woSelectedPlanId || sel.value || plans[0].id;
+      sel.value = plans.some((p) => p.id === want) ? want : plans[0].id;
+      woSelectedPlanId = sel.value;
+      renderWoPreview();
+    }
+
+    function renderWoPreview() {
+      const box = $('wo-preview');
+      box.textContent = '';
+      const p = allPlans().find((x) => x.id === woSelectedPlanId);
+      if (!p) { box.textContent = 'No plans available.'; return; }
+      p.exercises.forEach((ex) => {
+        const el = document.createElement('p');
+        el.style.margin = '0.2rem 0';
+        const nSets = ex.sets.length;
+        const s0 = ex.sets[0];
+        el.textContent = `${ex.name}: ${nSets}×${s0.reps} reps @ ${s0.weight_kg} kg (${ex.mode}) · rest ${s0.rest_s}s`;
+        box.appendChild(el);
+      });
+    }
+
+    $('wo-select').addEventListener('change', () => {
+      woSelectedPlanId = $('wo-select').value;
+      renderWoPreview();
+    });
+
+    function addWoRow(exName, mode, weight, reps, rest) {
+      const tbody = $('wo-rows-body');
+      const tr = document.createElement('tr');
+      tr.className = 'wo-row';
+      const tdText = (inputType, val, attrs) => {
+        const td = document.createElement('td');
+        const inp = document.createElement('input');
+        inp.type = inputType; inp.value = String(val);
+        Object.entries(attrs || {}).forEach(([k, v]) => inp.setAttribute(k, v));
+        td.appendChild(inp); return { td, inp };
+      };
+      const c1 = tdText('text', exName, { required: '', maxlength: '60', 'aria-label': 'Exercise name' });
+      const tdM = document.createElement('td');
+      const sel = document.createElement('select');
+      ['standard', 'eccentric', 'chain', 'speed'].forEach((m) => {
+        const o = document.createElement('option'); o.value = m; o.textContent = m; sel.appendChild(o);
+      });
+      sel.value = mode; sel.setAttribute('aria-label', 'Mode'); tdM.appendChild(sel);
+      const c3 = tdText('number', weight, { min: '0.5', max: '100', step: '0.5', required: '', 'aria-label': 'Weight kg per cable' });
+      const c4 = tdText('number', reps, { min: '1', max: '100', step: '1', required: '', 'aria-label': 'Target reps' });
+      const c5 = tdText('number', rest, { min: '0', max: '600', step: '5', required: '', 'aria-label': 'Rest seconds' });
+      const tdR = document.createElement('td');
+      const rm = document.createElement('button');
+      rm.type = 'button'; rm.textContent = '✕'; rm.style.minHeight = '40px'; rm.style.padding = '0.3rem 0.6rem';
+      rm.setAttribute('aria-label', 'Remove row');
+      rm.addEventListener('click', () => tr.remove());
+      tdR.appendChild(rm);
+      tr.append(c1.td, tdM, c3.td, c4.td, c5.td, tdR);
+      tbody.appendChild(tr);
+      c1.inp.dataset.kind = 'name'; sel.dataset.kind = 'mode';
+      c3.inp.dataset.kind = 'weight'; c4.inp.dataset.kind = 'reps'; c5.inp.dataset.kind = 'rest';
+    }
+
+    function openWoBuilder(plan) {
+      editingPlanId = plan ? plan.id : null;
+      $('wo-plan-name').value = plan ? plan.name : 'My workout';
+      const tbody = $('wo-rows-body');
+      tbody.textContent = '';
+      if (plan) {
+        plan.exercises.forEach((ex) => ex.sets.forEach((s) => addWoRow(ex.name, ex.mode, s.weight_kg, s.reps, s.rest_s)));
+      } else {
+        addWoRow('Chest Press', 'standard', 5, 8, 60);
+        addWoRow('Chest Press', 'standard', 5, 8, 60);
+        addWoRow('Chest Press', 'standard', 5, 8, 60);
+        addWoRow('Row', 'standard', 5, 10, 60);
+      }
+      $('wo-builder').hidden = false;
+      $('wo-plan-name').focus();
+    }
+
+    $('wo-new-btn').addEventListener('click', () => openWoBuilder(null));
+    $('wo-edit-btn').addEventListener('click', () => {
+      const p = allPlans().find((x) => x.id === woSelectedPlanId);
+      if (!p) return;
+      const clone = JSON.parse(JSON.stringify(p));
+      if (clone.builtin) { clone.id = undefined; clone.name = clone.name.replace(/ \(.*?\)$/, '') + ' (copy)'; delete clone.builtin; }
+      openWoBuilder(clone);
+    });
+    $('wo-add-row').addEventListener('click', () => addWoRow('Exercise', 'standard', 5, 8, 60));
+    $('wo-cancel-edit').addEventListener('click', () => { $('wo-builder').hidden = true; });
+
+    $('wo-builder-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const rows = [...document.querySelectorAll('#wo-rows-body tr.wo-row')];
+      if (!rows.length) { announce('Add at least one set row.', 'error'); return; }
+      const exercises = [];
+      for (const tr of rows) {
+        const vals = {};
+        tr.querySelectorAll('input, select').forEach((el) => { vals[el.dataset.kind] = el.value; });
+        const name = String(vals.name || '').trim();
+        if (!name) { announce('Every row needs an exercise name.', 'error'); return; }
+        const s = { weight_kg: Number(vals.weight), reps: Number(vals.reps), rest_s: Number(vals.rest) };
+        const last = exercises[exercises.length - 1];
+        if (last && last.name === name && last.mode === vals.mode) last.sets.push(s);
+        else exercises.push({ name, mode: vals.mode, sets: [s] });
+      }
+      const plan = { name: $('wo-plan-name').value.trim(), exercises };
+      if (editingPlanId && !(allPlans().find((x) => x.id === editingPlanId) || {}).builtin) plan.id = editingPlanId;
+      try {
+        const d = await postJSON('/api/workouts/save', { plan });
+        woSelectedPlanId = (d.plan || {}).id || woSelectedPlanId;
+        await loadWoOverview();
+        $('wo-builder').hidden = true;
+        announce('Workout plan saved.', 'success');
+      } catch (err) { announce(err.message, 'error'); }
+    });
+
+    $('wo-del-btn').addEventListener('click', async () => {
+      const p = allPlans().find((x) => x.id === woSelectedPlanId);
+      if (!p || p.builtin) { announce('Starter plans cannot be deleted (use Edit selected to save a copy).', 'error'); return; }
+      try {
+        await postJSON('/api/workouts/delete', { id: p.id });
+        woSelectedPlanId = null;
+        await loadWoOverview();
+        announce('Plan deleted.', 'success');
+      } catch (err) { announce(err.message, 'error'); }
+    });
+
+    $('wo-start-btn').addEventListener('click', async () => {
+      ensureAudio();
+      try {
+        await postJSON('/api/workout/start', {
+          plan_id: woSelectedPlanId,
+          auto_set_weight: $('wo-auto-weight').checked,
+          auto_unload_on_target: $('wo-auto-unload').checked,
+        });
+        announce('Workout started — press handle to begin first set.', 'success');
+      } catch (err) { announce(err.message, 'error'); }
+    });
+
+    async function woAction(action, bodyExtra) {
+      try { await postJSON('/api/workout/action', { action, ...(bodyExtra || {}) }); }
+      catch (err) { announce(err.message, 'error'); }
+    }
+    $('wo-finish-set').addEventListener('click', () => woAction('finish_set'));
+    $('wo-skip-rest').addEventListener('click', () => woAction('skip_rest'));
+    $('wo-begin-set').addEventListener('click', () => woAction('begin_set'));
+    $('wo-pause').addEventListener('click', () => {
+      const w = (lastState && lastState.workout) || {};
+      woAction(w.paused ? 'resume' : 'pause');
+    });
+    $('wo-skip-ex').addEventListener('click', () => woAction('skip_exercise'));
+    $('wo-stop').addEventListener('click', () => woAction('stop'));
+    $('wo-dismiss').addEventListener('click', () => woAction('dismiss'));
+    $('wo-load-now').addEventListener('click', async () => {
+      if (!window.confirm('Apply motor resistance now? Hold the handle or stand clear of cables.')) return;
+      try { await postJSON('/api/load', { confirm: true }); }
+      catch (err) { announce(err.message, 'error'); }
+    });
+
+    function renderWorkout(s) {
+      const w = s.workout || { phase: 'idle' };
+      const activeView = w.phase && w.phase !== 'idle';
+      $('wo-setup').hidden = activeView;
+      $('wo-active').hidden = !activeView;
+
+      // Refresh history on transitions into idle/completed:
+      if ((w.phase === 'completed' || w.phase === 'idle') && lastWoPhase !== w.phase && lastWoPhase !== 'idle') {
+        loadWoOverview();
+      }
+
+      if (activeView) {
+        const pb = $('wo-phase-badge');
+        const labels = { ready: 'READY — load to start', active: 'ACTIVE SET', rest: 'REST', completed: 'COMPLETED ✓' };
+        pb.textContent = labels[w.phase] || w.phase;
+        pb.className = 'badge ' + (w.phase === 'active' ? (w.target_reached ? 'ok' : 'warn') : w.phase === 'ready' ? 'ok' : '');
+        $('wo-paused-badge').hidden = !w.paused;
+        $('wo-progress-pill').textContent = w.plan_name ? `${w.plan_name} · set ${w.sets_done_count}/${w.total_sets} done` : '';
+
+        $('wo-ex-line').textContent = w.exercise_name
+          ? `${w.exercise_name} — Set ${w.set_in_exercise} of ${w.exercise_set_count}`
+          : 'Workout summary';
+        $('wo-msg').textContent = w.message || '';
+        $('wo-reps-big').textContent = w.phase === 'active' ? `${w.reps_done} / ${w.target_reps}` : (w.phase === 'completed' ? '✓' : '—');
+        const rb = $('wo-rep-bar'); rb.max = w.target_reps || 1; rb.value = w.phase === 'active' ? (w.reps_done || 0) : (w.phase === 'completed' ? 1 : 0);
+        $('wo-rest-big').textContent = w.phase === 'rest' ? `${Math.ceil(w.rest_remaining_s)}s` : '—';
+        const rsb = $('wo-rest-bar'); rsb.max = w.rest_total_s || 1; rsb.value = w.phase === 'rest' ? w.rest_remaining_s : 0;
+        $('wo-target-line').textContent = w.target_weight_kg != null
+          ? `Target: ${w.target_weight_kg} kg/cable (mode ${w.mode || 'standard'})${w.auto_set_weight ? ' · auto-weight ON' : ' · manual weight'}`
+          : '';
+        const t = s.telemetry || {};
+        $('wo-force-line').textContent = `Now force L/R: ${fmt(t.force_kg_l)} / ${fmt(t.force_kg_r)} kg · Peak set L/R: ${w.peak_force_l} / ${w.peak_force_r} kg · ${s.loaded ? 'LOADED' : 'unloaded'}`;
+
+        $('wo-finish-set').disabled = !(w.phase === 'active' && !w.paused);
+        $('wo-skip-rest').disabled = !(w.phase === 'rest' && !w.paused);
+        $('wo-begin-set').disabled = !(w.phase === 'ready' && !w.paused);
+        $('wo-load-now').hidden = !s.allow_load;
+        $('wo-load-now').disabled = !s.connected || s.loaded || w.phase === 'completed';
+        $('wo-pause').disabled = !w.running;
+        $('wo-pause').textContent = w.paused ? 'Resume' : 'Pause';
+        $('wo-skip-ex').disabled = !(w.running && !w.paused);
+        $('wo-dismiss').hidden = w.phase !== 'completed';
+        $('wo-stop').hidden = w.phase === 'completed';
+
+        const resSig = JSON.stringify(w.results || []);
+        if (resSig !== lastWoResSig) {
+          lastWoResSig = resSig;
+          const tb = $('wo-results-body'); tb.textContent = '';
+          if (!(w.results || []).length) {
+            const tr = document.createElement('tr'); const td = document.createElement('td');
+            td.colSpan = 5; td.textContent = 'No completed sets yet.'; tr.appendChild(td); tb.appendChild(tr);
+          } else {
+            w.results.forEach((r, idx) => {
+              const tr = document.createElement('tr');
+              [r.exercise + ' #' + r.set_number, String(r.weight_kg), `${r.reps_done} / ${r.target_reps}`, `${r.peak_force_kg_l} / ${r.peak_force_kg_r}`, r.target_met ? '✓' : '—'].forEach((v) => {
+                const td = document.createElement('td'); td.textContent = v; tr.appendChild(td);
+              });
+              tb.appendChild(tr);
+            });
+          }
+        }
+      }
+
+      // Discrete cues only (beep + screen-reader announcement — never every counter tick):
+      if (w.phase === 'active' && w.target_reached && !lastWoTarget && lastWoPhase === 'active') {
+        beep(880, 0.12); beep(880, 0.12, 0.18);
+        srSay(`Target reps reached, ${w.reps_done} reps`);
+      }
+      if (w.phase !== lastWoPhase) {
+        if (w.phase === 'active' && lastWoPhase === 'ready') { beep(660, 0.1); srSay('Set started'); }
+        if (w.phase === 'ready' && lastWoPhase === 'rest') { beep(784, 0.2); srSay('Rest over, ready for next set'); }
+        if (w.phase === 'completed') { beep(880, 0.15); beep(1046, 0.2, 0.2); srSay('Workout complete'); }
+      }
+      lastWoPhase = w.phase;
+      lastWoTarget = !!w.target_reached;
+    }
+
+    function renderWoHistory() {
+      const h = woOverview.history || [];
+      const sig = JSON.stringify(h.slice(0, 8).map((x) => x.id + x.sets_completed));
+      if (sig === lastWoHistSig) return;
+      lastWoHistSig = sig;
+      const ul = $('wo-history'); ul.textContent = '';
+      if (!h.length) { const li = document.createElement('li'); li.textContent = 'No workout sessions recorded yet.'; ul.appendChild(li); return; }
+      h.slice(0, 8).forEach((x) => {
+        const li = document.createElement('li');
+        const dt = new Date((x.ended_wall || 0) * 1000).toLocaleString();
+        li.textContent = `${dt} — ${x.plan_name}: ${x.sets_completed} sets, ${x.total_reps} reps (${x.status})`;
+        ul.appendChild(li);
+      });
+    }
+
     // ---- SSE live stream (native auto-reconnect) ----
+    loadWoOverview();
+    setInterval(renderWoHistory, 3000);
     const es = new EventSource(API_BASE + 'api/events');
     es.onmessage = (ev) => {
       try { render(JSON.parse(ev.data)); } catch (e) { console.error('Bad SSE payload', e); }

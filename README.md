@@ -75,7 +75,13 @@ What it does:
 - **Buzzer volume** control (`0C 0D vv` + `0C 0B` readback, levels 0–10, 0 = mute).
 - **Loading resistance** is done with the **physical handle button** by default. To enable remote Load (`05 04`, hardware-verified on P1 Plus), start with `--allow-load` — the UI then shows a separate confirmation-gated Load button (requires both server flag and explicit confirmation in the request).
 
-Flags: `--port 8080`, `--host 127.0.0.1` (defaults to localhost only), `-a/--address`, `-n/--name-hint`, `--interval 0.3`, `--allow-load`, `--force-limits`, `--hard-max-kg 75`.
+Flags: `--port 8080`, `--host 127.0.0.1` (defaults to localhost only), `-a/--address`, `-n/--name-hint`, `--interval 0.3`, `--allow-load`, `--force-limits`, `--hard-max-kg 75`, `--data-dir` (workout plans/history dir, default `~/.local/share/innodigym-ble`), `--esphome-proxy` + `--esphome-noise-psk` (connect via an ESPHome Bluetooth proxy over TCP 6053 instead of local BlueZ — install with `.[esphome]`).
+
+### Guided workouts
+- Engine `src/innodigym_ble/workout.py`: per-set targets (weight per cable, reps, mode, rest), auto-sets next weight **only while unloaded**, detects handle load/release (or manual set start/finish buttons), counts per-set reps from cumulative machine counter deltas, logs peak force and actual reps, keeps last 200 sessions.
+- Plans/history persisted atomically in `<data-dir>/workout_plans.json` and `workout_history.json`.
+- REST API: `GET /api/workouts`, `POST /api/workouts/save`, `POST /api/workouts/delete`, `POST /api/workout/start` (`plan_id` or inline `plan` object; `auto_set_weight` default true, `auto_unload_on_target` default false), `POST /api/workout/action` (`skip_rest`, `finish_set`, `begin_set`, `pause`, `resume`, `skip_set`, `skip_exercise`, `stop`, `dismiss`). Live state streamed over SSE under `workout` key.
+- Starter presets: `starter_push`, `starter_pull_legs` (5 kg/cable conservative defaults — editable/saveable as custom copies).
 Non-GET requests are protected against cross-site CSRF (`Origin` / `Sec-Fetch-Site` checks).
 
 ## MCP server (Model Context Protocol)

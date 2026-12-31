@@ -31,8 +31,30 @@ API_PROMPT = (
     "asks to load/apply resistance right now and is holding the handle or clear of cables, and "
     "pass confirm=true. If the bridge has load disabled, report that honestly.\n"
     "- Raw rep numbers in status are cumulative machine counters that do not reset between sets. "
-    "To count reps during an exercise window, use innodigym__measure_workout which returns rep deltas."
+    "To count reps during an exercise window, use innodigym__measure_workout which returns rep deltas.\n"
+    "- Guided workouts: use innodigym__list_workouts to see starter/saved plans, innodigym__start_workout to start a plan "
+    "(or build a custom plan JSON from user request), and innodigym__control_workout for skip_rest, finish_set, pause, stop. "
+    "Workouts NEVER auto-load tension — user presses handle button unless they explicitly ask to load."
 )
+
+
+def _workout_summary(state: Dict[str, Any]) -> Dict[str, Any]:
+    w = (state or {}).get("workout") or {}
+    return {
+        "phase": w.get("phase"),
+        "paused": w.get("paused"),
+        "plan_name": w.get("plan_name"),
+        "exercise_name": w.get("exercise_name"),
+        "set_in_exercise": w.get("set_in_exercise"),
+        "exercise_set_count": w.get("exercise_set_count"),
+        "target_weight_kg": w.get("target_weight_kg"),
+        "target_reps": w.get("target_reps"),
+        "reps_done": w.get("reps_done"),
+        "rest_remaining_s": w.get("rest_remaining_s"),
+        "target_reached": w.get("target_reached"),
+        "sets_done_count": w.get("sets_done_count"),
+        "message": w.get("message"),
+    }
 
 
 class _BaseGymTool(llm.Tool):
@@ -69,6 +91,7 @@ def _status_summary(state: Dict[str, Any]) -> Dict[str, Any]:
         "volume": state.get("volume"),
         "load_button_available": bool(state.get("allow_load")),
     }
+    out["workout"] = _workout_summary(state)
     if "min_kg" in info and "max_kg" in info:
         out["min_weight_kg_per_cable"] = info["min_kg"]
         out["max_weight_kg_per_cable"] = info["max_kg"]
@@ -229,6 +252,106 @@ class SetVolumeTool(_BaseGymTool):
         return llm.ToolResult(data={"success": True, "volume": vol, "requested_volume": v})
 
 
+class ListWorkoutsTool(_BaseGymTool):
+    name = "innodigym__list_workouts"
+    title = "List workout plans and current workout"
+    description = "List available Innodigym workout plans (starter presets and saved plans with their IDs and exercise structure) plus recent workout sessions and current workout state. Call before innodigym__start_workout if user asks to use an existing plan."
+    annotations = llm.ToolAnnotations(read_only=True, destructive=False, idempotent=True, open_world=True)
+    parameters = probatio.Schema({})
+
+    @staticmethod
+    def _plan_brief(p: dict) -> dict:
+        exs = []
+        for ex in p.get("exercises") or []:
+            sets = ex.get("sets") or []
+            ws = sorted({s.get("weight_kg") for s in sets if isinstance(s, dict) and "weight_kg" in s})
+            exs.append({
+                "name": ex.get("name"),
+                "mode": ex.get("mode"),
+                "sets": len(sets),
+                "reps_per_set_first": sets[0].get("reps") if sets else None,
+                "weight_kg_options": ws,
+                "rest_s_first": sets[0].get("rest_s") if sets else ex.get("rest_s"),
+            })
+        return {"id": p.get("id"), "name": p.get("name"), "builtin": bool(p.get("builtin")), "exercises": exs}
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        try:
+            body = await self._coord.client.get_workouts()
+        except InnodigymBridgeError as err:
+            return llm.ToolResult(data={"error": str(err), "success": False}, error=True)
+        st = body.get("state") if isinstance(body, dict) else None
+        if isinstance(st, dict) and "telemetry" in st:
+            self._coord.apply_bridge_state_sync(st)
+        wo = (body.get("workouts") if isinstance(body, dict) else None) or {}
+        hist = [
+            {"plan_name": h.get("plan_name"), "sets_completed": h.get("sets_completed"), "total_reps": h.get("total_reps"), "status": h.get("status"), "ended_wall": h.get("ended_wall")}
+            for h in (wo.get("history") or [])[:5]
+            if isinstance(h, dict)
+        ]
+        state_now = self._coord.data or {}
+        return llm.ToolResult(data={
+            "success": True,
+            "gym_connected": bool(state_now.get("connected")),
+            "presets": [self._plan_brief(p) for p in wo.get("presets") or []],
+            "saved": [self._plan_brief(p) for p in wo.get("saved") or []],
+            "recent_history": hist,
+            "current_workout": _workout_summary(state_now),
+        })
+
+
+class StartWorkoutTool(_BaseGymTool):
+    name = "innodigym__start_workout"
+    title = "Start guided workout"
+    description = (
+        "Start a guided Innodigym workout (engine sets target weights between sets while unloaded, counts live reps per set, manages rest timers). "
+        "Pass EITHER plan_id (a preset or saved ID from innodigym__list_workouts) OR a custom plan JSON object built from the user's request: "
+        "{\"name\": \"Workout name\", \"exercises\": [{\"name\": \"Chest Press\", \"mode\": \"standard\", \"weight_kg\": 8, \"reps\": 10, \"sets\": 3, \"rest_s\": 60}]} "
+        "where mode is standard/eccentric/chain/speed, weight_kg is PER CABLE, sets can be an integer count OR list of {\"weight_kg\": w, \"reps\": r} for per-set weights, rest_s seconds. "
+        "Workout never auto-loads resistance: user presses handle button (or load tool only on explicit request). Set auto_unload_on_target=false unless user explicitly wants automatic unloading on target reps."
+    )
+    annotations = llm.ToolAnnotations(read_only=False, destructive=False, idempotent=False, open_world=True)
+    parameters = probatio.Schema({
+        probatio.Optional("plan_id"): str,
+        probatio.Optional("plan"): dict,
+        probatio.Optional("auto_set_weight", default=True): bool,
+        probatio.Optional("auto_unload_on_target", default=False): bool,
+    })
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        args = tool_input.tool_args
+        plan_id = args.get("plan_id")
+        plan = args.get("plan")
+        target: Any = plan if isinstance(plan, dict) and plan else plan_id
+        if not target:
+            return llm.ToolResult(data={"error": "Provide plan_id from innodigym__list_workouts or a custom plan object.", "success": False}, error=True)
+        cfg = {
+            "auto_set_weight": args.get("auto_set_weight", True),
+            "auto_unload_on_target": args.get("auto_unload_on_target", False),
+        }
+        return await self._call_bridge(self._coord.client.start_workout(target, cfg))
+
+
+class ControlWorkoutTool(_BaseGymTool):
+    name = "innodigym__control_workout"
+    title = "Control active workout"
+    description = (
+        "Control a running guided Innodigym workout with an action: "
+        "skip_rest (skip remaining rest timer), finish_set (end current set early, unload and log), pause, resume, "
+        "skip_set (skip upcoming set without logging), skip_exercise (skip to next exercise), "
+        "stop (stop workout, unload resistance and save partial session), dismiss (close completed summary)."
+    )
+    annotations = llm.ToolAnnotations(read_only=False, destructive=False, idempotent=False, open_world=True)
+    parameters = probatio.Schema({probatio.Required("action"): str})
+
+    async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> llm.ToolResult:
+        action = str(tool_input.tool_args.get("action") or "").strip().lower()
+        allowed = ("skip_rest", "next", "finish_set", "pause", "resume", "skip_set", "skip_exercise", "stop", "dismiss", "begin_set")
+        if action not in allowed:
+            return llm.ToolResult(data={"error": f"Unknown action {action!r}; choose one of {', '.join(allowed)}.", "success": False}, error=True)
+        return await self._call_bridge(self._coord.client.workout_action(action))
+
+
 class InnodigymLLMAPI(llm.API):
     """Innodigym LLM API registered as a selectable Tool Provider for conversation agents."""
 
@@ -245,5 +368,8 @@ class InnodigymLLMAPI(llm.API):
             UnloadTool(c),
             LoadTool(c),
             SetVolumeTool(c),
+            ListWorkoutsTool(c),
+            StartWorkoutTool(c),
+            ControlWorkoutTool(c),
         ]
         return llm.APIInstance(api=self, api_prompt=API_PROMPT, llm_context=llm_context, tools=tools)

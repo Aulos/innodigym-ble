@@ -43,26 +43,67 @@
       }
     },
     "sensor": {
-      "force_left": { "name": "Left force" },
-      "force_right": { "name": "Right force" },
-      "reps_left": { "name": "Left reps" },
-      "reps_right": { "name": "Right reps" },
-      "mode": { "name": "Resistance mode" },
-      "position_left": { "name": "Left position" },
-      "position_right": { "name": "Right position" },
-      "velocity": { "name": "Velocity" }
+      "force_left": {
+        "name": "Left force"
+      },
+      "force_right": {
+        "name": "Right force"
+      },
+      "reps_left": {
+        "name": "Left reps"
+      },
+      "reps_right": {
+        "name": "Right reps"
+      },
+      "mode": {
+        "name": "Resistance mode"
+      },
+      "position_left": {
+        "name": "Left position"
+      },
+      "position_right": {
+        "name": "Right position"
+      },
+      "velocity": {
+        "name": "Velocity"
+      },
+      "workout_state": {
+        "name": "Workout state",
+        "state": {
+          "idle": "Idle",
+          "ready": "Ready to load",
+          "active": "Active set",
+          "rest": "Resting",
+          "completed": "Completed"
+        }
+      },
+      "workout_reps": {
+        "name": "Workout set reps"
+      }
     },
     "number": {
-      "target_weight": { "name": "Target weight (per cable)" },
-      "volume": { "name": "Buzzer volume" }
+      "target_weight": {
+        "name": "Target weight (per cable)"
+      },
+      "volume": {
+        "name": "Buzzer volume"
+      }
     },
     "select": {
-      "mode_select": { "name": "Mode" }
+      "mode_select": {
+        "name": "Mode"
+      }
     },
     "button": {
-      "unload": { "name": "Unload (stop resistance)" },
-      "load": { "name": "Load resistance (05 04)" },
-      "reconnect": { "name": "Reconnect gym (BLE)" }
+      "unload": {
+        "name": "Unload (stop resistance)"
+      },
+      "load": {
+        "name": "Load resistance (05 04)"
+      },
+      "reconnect": {
+        "name": "Reconnect gym (BLE)"
+      }
     }
   }
 }

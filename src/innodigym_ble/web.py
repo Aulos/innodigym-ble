@@ -33,6 +33,7 @@ from aiohttp import web
 
 from . import protocol as p
 from .client import InnodigymClient, scan_innodigym, telemetry_to_dict
+from .workout import WorkoutEngine
 
 logger = logging.getLogger("innodigym_ble.web")
 
@@ -62,6 +63,7 @@ class GymBridge:
         poll_interval: float = 0.3,
         client_factory: Optional[Callable[..., InnodigymClient]] = None,
         scanner: Optional[Callable[..., Any]] = None,
+        workout_data_dir: Optional[str] = None,
     ):
         self.default_address = default_address
         self.default_name = default_name
@@ -95,6 +97,15 @@ class GymBridge:
         self._subscribers: Set[asyncio.Queue] = set()
         self._poll_task: Optional[asyncio.Task] = None
         self._conn_lock = asyncio.Lock()
+
+        wdir = workout_data_dir or os.environ.get("INNODIGYM_DATA_DIR") or str(Path.home() / ".local" / "share" / "innodigym-ble")
+        self.workouts = WorkoutEngine(
+            wdir,
+            is_connected=self.is_connected,
+            apply_weight=self.set_weight,
+            unload=self.unload,
+            on_change=self._broadcast,
+        )
 
     # ---------------- helpers ----------------
     def is_connected(self) -> bool:
@@ -153,6 +164,12 @@ class GymBridge:
             self._broadcast()
 
         def on_button(pld: bytes):
+            code0 = pld[2] if len(pld) > 2 else None
+            if code0 in (0x02, 0x03):
+                try:
+                    asyncio.get_running_loop().create_task(self._workout_tick_bg())
+                except RuntimeError:
+                    pass
             code = pld[2] if len(pld) > 2 else None
             if code in (0x02, 0x03):
                 label = "Handle button → UNLOAD" if code == 0x02 else "Handle button → LOAD"
@@ -218,7 +235,17 @@ class GymBridge:
             "scanning": self.scanning,
             "scan_results": self.scan_results,
             "modes": [{"id": m["id"], "label": m["label"]} for m in MODES],
+            "workout": self.workouts.snapshot(),
         }
+
+    async def _workout_tick_bg(self) -> None:
+        try:
+            await asyncio.sleep(0)  # let notification state settle first
+            await self.workouts.on_tick(self._tel_dict, bool(self.client.is_loaded) if self.client else False)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            logger.debug("Workout tick error: %s", e)
 
     def _broadcast(self) -> None:
         if not self._subscribers:
@@ -365,6 +392,10 @@ class GymBridge:
 
                 if not getattr(client._client, "is_connected", True):
                     break
+                try:
+                    await self.workouts.on_tick(self._tel_dict, bool(client.is_loaded))
+                except Exception as we:
+                    logger.debug("Workout tick error: %s", we)
                 self._broadcast()
                 dt = time.monotonic() - t0
                 await asyncio.sleep(max(0.05, self.poll_interval - dt))
@@ -374,6 +405,9 @@ class GymBridge:
             if self.client is client and not getattr(client._client, "is_connected", True):
                 self.status_message = "BLE connection lost. Use Reconnect or Connect to re-establish."
                 self._record("BLE connection lost")
+                if self.workouts.running:
+                    with suppress(Exception):
+                        await self.workouts.action("stop")
                 self._broadcast()
 
     async def disconnect(self) -> Dict[str, Any]:
@@ -385,6 +419,9 @@ class GymBridge:
             return self.snapshot()
 
     async def _disconnect_locked(self) -> None:
+        if self.workouts.running:
+            with suppress(Exception):
+                await self.workouts.action("stop")
         task, self._poll_task = self._poll_task, None
         if task is not None:
             task.cancel()
@@ -631,6 +668,57 @@ async def handle_load(request: web.Request) -> web.Response:
     return _ok(bridge)
 
 
+async def handle_workouts_overview(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    return _ok(bridge, workouts=bridge.workouts.overview(history_limit=15))
+
+
+async def handle_workouts_save(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    body = await _json_body(request)
+    plan_data = body.get("plan") if isinstance(body.get("plan"), dict) else body
+    plan = bridge.workouts.save_plan(plan_data)
+    bridge._record(f"Saved workout plan '{plan['name']}'")
+    bridge._broadcast()
+    return _ok(bridge, plan=plan)
+
+
+async def handle_workouts_delete(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    body = await _json_body(request)
+    pid = str(body.get("id") or "")
+    if not pid:
+        raise ValueError("Missing plan id.")
+    deleted = bridge.workouts.delete_plan(pid)
+    if deleted:
+        bridge._broadcast()
+    return _ok(bridge, deleted=deleted)
+
+
+async def handle_workout_start(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    body = await _json_body(request)
+    plan_input = body.get("plan") if body.get("plan") is not None else body.get("plan_id")
+    if not plan_input:
+        raise ValueError("Provide plan_id or inline plan object.")
+    cfg = {
+        k: body[k] for k in ("auto_set_weight", "auto_unload_on_target") if k in body
+    }
+    await bridge.workouts.start(plan_input, cfg)
+    bridge._record(f"Started workout '{(bridge.workouts.plan or {}).get('name', '')}'")
+    bridge._broadcast()
+    return _ok(bridge)
+
+
+async def handle_workout_action(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    body = await _json_body(request)
+    cmd = str(body.get("action") or "")
+    await bridge.workouts.action(cmd, body)
+    bridge._broadcast()
+    return _ok(bridge)
+
+
 async def handle_volume(request: web.Request) -> web.Response:
     bridge: GymBridge = request.app[BRIDGE_KEY]
     body = await _json_body(request)
@@ -677,6 +765,11 @@ def create_app(bridge: Optional[GymBridge] = None) -> web.Application:
     app.router.add_post("/api/unload", handle_unload)
     app.router.add_post("/api/load", handle_load)
     app.router.add_post("/api/volume", handle_volume)
+    app.router.add_get("/api/workouts", handle_workouts_overview)
+    app.router.add_post("/api/workouts/save", handle_workouts_save)
+    app.router.add_post("/api/workouts/delete", handle_workouts_delete)
+    app.router.add_post("/api/workout/start", handle_workout_start)
+    app.router.add_post("/api/workout/action", handle_workout_action)
     app.on_startup.append(_on_startup)
     app.on_cleanup.append(_on_cleanup)
     return app
@@ -705,6 +798,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--force-limits", action="store_true", help="Allow weights below machine min_weight (still capped by --hard-max-kg)")
     ap.add_argument("--hard-max-kg", type=float, default=75.0, help="Absolute ceiling per cable (default 75.0)")
     ap.add_argument("--interval", type=float, default=0.3, help="Telemetry poll interval seconds (default 0.3)")
+    ap.add_argument("--data-dir", default=os.environ.get("INNODIGYM_DATA_DIR", ""), help="Directory for saved workout plans and history (default ~/.local/share/innodigym-ble or INNODIGYM_DATA_DIR)")
     return ap
 
 
@@ -719,6 +813,7 @@ def main(argv: Optional[list] = None) -> None:
         force_limits=args.force_limits,
         hard_max_kg=args.hard_max_kg,
         poll_interval=max(0.05, args.interval),
+        workout_data_dir=args.data_dir or None,
     )
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     app = create_app(bridge)

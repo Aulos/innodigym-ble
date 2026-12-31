@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfMass
 from homeassistant.core import HomeAssistant
@@ -25,6 +25,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         InnodigymTelemetrySensor(coordinator, "position_left", "pos_l", diagnostic=True, icon="mdi:arrow-left-right"),
         InnodigymTelemetrySensor(coordinator, "position_right", "pos_r", diagnostic=True, icon="mdi:arrow-left-right"),
         InnodigymTelemetrySensor(coordinator, "velocity", "vel_signed", diagnostic=True, disabled_default=True, icon="mdi:speedometer"),
+        InnodigymWorkoutStateSensor(coordinator),
+        InnodigymWorkoutRepsSensor(coordinator),
     ])
 
 
@@ -79,3 +81,57 @@ class InnodigymModeSensor(InnodigymEntity, SensorEntity):
     @property
     def native_value(self) -> Optional[str]:
         return self._tel().get("mode")
+
+
+class InnodigymWorkoutStateSensor(InnodigymEntity, SensorEntity):
+    """Guided workout phase (bridge-reachable even if gym BLE idle)."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["idle", "ready", "active", "rest", "completed"]
+    _attr_icon = "mdi:clipboard-play-multiple"
+
+    def __init__(self, coordinator: InnodigymCoordinator) -> None:
+        super().__init__(coordinator, "workout_state")
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_workout_state"
+
+    def _wo(self) -> dict:
+        return (self.coordinator.data or {}).get("workout") or {}
+
+    @property
+    def native_value(self) -> str:
+        p = self._wo().get("phase") or "idle"
+        return p if p in self._attr_options else "idle"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        w = self._wo()
+        return {
+            "plan_name": w.get("plan_name"),
+            "exercise_name": w.get("exercise_name"),
+            "set_in_exercise": w.get("set_in_exercise"),
+            "exercise_set_count": w.get("exercise_set_count"),
+            "target_weight_kg": w.get("target_weight_kg"),
+            "target_reps": w.get("target_reps"),
+            "reps_done": w.get("reps_done"),
+            "rest_remaining_s": round(w.get("rest_remaining_s") or 0, 1),
+            "target_reached": w.get("target_reached"),
+            "paused": w.get("paused"),
+            "sets_done_count": w.get("sets_done_count"),
+            "message": w.get("message"),
+        }
+
+
+class InnodigymWorkoutRepsSensor(InnodigymEntity, SensorEntity):
+    """Live reps completed in the current workout set."""
+
+    _attr_icon = "mdi:counter"
+
+    def __init__(self, coordinator: InnodigymCoordinator) -> None:
+        super().__init__(coordinator, "workout_reps")
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_workout_reps"
+
+    @property
+    def native_value(self) -> Optional[int]:
+        w = (self.coordinator.data or {}).get("workout") or {}
+        v = w.get("reps_done")
+        return int(v) if v is not None else None
