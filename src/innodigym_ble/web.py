@@ -40,7 +40,7 @@ from aiohttp import web
 
 from . import __version__, protocol as p
 from .client import InnodigymClient, scan_innodigym, telemetry_to_dict
-from .workout import IMAGE_EXTS, IMAGE_NAME_RE, WorkoutEngine
+from .workout import IMAGE_EXTS, IMAGE_NAME_RE, WorkoutEngine, _read_json, _write_json_atomic
 
 logger = logging.getLogger("innodigym_ble.web")
 
@@ -71,6 +71,8 @@ class GymBridge:
         client_factory: Optional[Callable[..., InnodigymClient]] = None,
         scanner: Optional[Callable[..., Any]] = None,
         workout_data_dir: Optional[str] = None,
+        reconnect_interval: Optional[float] = None,
+        auto_connect: Optional[bool] = None,
     ):
         self.default_address = default_address
         self.default_name = default_name
@@ -113,6 +115,154 @@ class GymBridge:
             unload=self.unload,
             on_change=self._broadcast,
         )
+
+        # Persistent auto-connect target + auto-reconnect loop settings (survive restarts in <data-dir>)
+        self._state_file = self.workouts.data_dir / "bridge_state.json"
+        saved_state = _read_json(self._state_file, {})
+        if not isinstance(saved_state, dict):
+            saved_state = {}
+        self.auto_connect_enabled = bool(saved_state.get("enabled", True)) if auto_connect is None else bool(auto_connect)
+        self.auto_connect_address = str(saved_state.get("address") or "").strip()
+        self.auto_connect_name_hint = str(saved_state.get("name_hint") or "").strip() or self.default_name
+        raw_iv = reconnect_interval if reconnect_interval is not None else saved_state.get("reconnect_interval")
+        try:
+            iv_f = float(600.0 if raw_iv is None else raw_iv)
+        except (TypeError, ValueError):
+            iv_f = 600.0
+        self.reconnect_interval = max(0.0, min(86400.0, iv_f))
+        self._closing = False
+        self._autoconnect_task: Optional[asyncio.Task] = None
+        self._autoconnect_kick: Optional[asyncio.Task] = None
+
+    # ---------------- auto-connect / auto-reconnect ----------------
+    def _auto_target(self) -> tuple[str, str]:
+        if self.default_address:
+            return self.default_address, (self.default_name or self.auto_connect_name_hint)
+        if self.auto_connect_address:
+            return self.auto_connect_address, (self.auto_connect_name_hint or self.default_name)
+        return "", (self.default_name or self.auto_connect_name_hint)
+
+    def auto_connect_snapshot(self) -> Dict[str, Any]:
+        addr, hint = self._auto_target()
+        enabled = bool(self.auto_connect_enabled)
+        return {
+            "enabled": enabled,
+            "address": addr,
+            "name_hint": hint,
+            "interval_s": self.reconnect_interval,
+            "active": bool(enabled and addr),
+        }
+
+    def _save_autoconnect_state(self) -> None:
+        with suppress(Exception):
+            _write_json_atomic(self._state_file, {
+                "enabled": bool(self.auto_connect_enabled),
+                "address": self.auto_connect_address,
+                "name_hint": self.auto_connect_name_hint,
+                "reconnect_interval": self.reconnect_interval,
+            })
+
+    def start_autoconnect(self) -> None:
+        self._closing = False
+        if self._autoconnect_task is None or self._autoconnect_task.done():
+            self._autoconnect_task = asyncio.create_task(self._autoconnect_loop())
+
+    def configure_autoconnect(
+        self,
+        *,
+        enabled: Optional[bool] = None,
+        address: Optional[str] = None,
+        name_hint: Optional[str] = None,
+        interval_s: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        # Validate all inputs first so bad requests never partially mutate state
+        new_addr: Optional[str] = None
+        if address is not None:
+            a = str(address).strip()
+            if a and not re.match(r"^[A-Za-z0-9:-]{4,64}$", a):
+                raise ValueError("Invalid BLE address format for auto-connect.")
+            new_addr = a or None
+        new_hint: Optional[str] = None
+        if name_hint is not None:
+            nh = str(name_hint).strip()
+            if len(nh) > 40:
+                raise ValueError("name_hint must be at most 40 characters.")
+            new_hint = nh
+        new_iv: Optional[float] = None
+        if interval_s is not None:
+            try:
+                iv = float(interval_s)
+            except (TypeError, ValueError):
+                raise ValueError("interval_s must be a number between 0 and 86400.") from None
+            if iv != iv or not (0.0 <= iv <= 86400.0):
+                raise ValueError("interval_s must be between 0 and 86400 (0 disables periodic reconnects).")
+            new_iv = iv
+        if enabled is not None and not isinstance(enabled, bool):
+            raise ValueError("enabled must be a boolean.")
+
+        if new_addr:
+            self.auto_connect_address = new_addr
+        if new_hint is not None:
+            self.auto_connect_name_hint = new_hint or self.default_name
+        if new_iv is not None:
+            self.reconnect_interval = new_iv
+        if enabled is not None:
+            self.auto_connect_enabled = enabled
+        elif new_addr:
+            self.auto_connect_enabled = True
+
+        self._save_autoconnect_state()
+        self.start_autoconnect()
+        self._broadcast()
+        return self.auto_connect_snapshot()
+
+    async def _auto_attempt_connect(self, reason: str) -> bool:
+        if self._closing or self.connecting or self.is_connected() or self.scanning:
+            return False
+        if not self.auto_connect_enabled:
+            return False
+        addr, hint = self._auto_target()
+        if not addr:
+            return False
+        self._record(f"Auto-connect ({reason}): trying {addr}…")
+        self.status_message = f"Auto-connect ({reason}) to {addr}…"
+        self._broadcast()
+        try:
+            await self.connect(addr, hint)
+            return True
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            logger.info("Auto-connect (%s) failed: %s", reason, e)
+            self._record(f"Auto-connect failed ({type(e).__name__}: {e}) — retry scheduled.")
+            return False
+
+    async def _autoconnect_loop(self) -> None:
+        try:
+            await asyncio.sleep(0.4)  # let HTTP server and BLE stack settle on startup
+            if self.auto_connect_enabled and not self._closing and self._auto_target()[0]:
+                await self._auto_attempt_connect("startup")
+            last_iv = max(0.0, self.reconnect_interval)
+            deadline = time.monotonic() + last_iv
+            while not self._closing:
+                iv = max(0.0, self.reconnect_interval)
+                now = time.monotonic()
+                if iv != last_iv:
+                    last_iv = iv
+                    deadline = now + iv
+                if iv <= 0:
+                    await asyncio.sleep(0.5)
+                    continue
+                if now >= deadline:
+                    if self.auto_connect_enabled and self._auto_target()[0] and not self.is_connected() and not self.connecting:
+                        await self._auto_attempt_connect(f"every {int(round(iv))}s")
+                    deadline = time.monotonic() + max(0.05, self.reconnect_interval)
+                    continue
+                await asyncio.sleep(min(0.5, max(0.05, deadline - now)))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Unexpected error in auto-reconnect loop")
 
     # ---------------- helpers ----------------
     def is_connected(self) -> bool:
@@ -221,6 +371,7 @@ class GymBridge:
             "connecting": self.connecting,
             "address": self.address or (c.address_or_device if c else "") or "",
             "default_address": self.default_address,
+            "auto_connect": self.auto_connect_snapshot(),
             "esphome_proxy": self.esphome_proxy or None,
             "session_id": self.session_id,
             "model": (c.model_label if c else "") or self.model_label or "Innodigym",
@@ -351,6 +502,11 @@ class GymBridge:
                     await self.get_volume()
                 except Exception:
                     pass
+                self.auto_connect_address = self.address or address
+                if name_hint:
+                    self.auto_connect_name_hint = name_hint
+                self.auto_connect_enabled = True
+                self._save_autoconnect_state()
                 self._broadcast()
                 return self.snapshot()
             except Exception as e:
@@ -418,11 +574,15 @@ class GymBridge:
                         await self.workouts.action("stop")
                 self._broadcast()
 
-    async def disconnect(self) -> Dict[str, Any]:
+    async def disconnect(self, *, disable_autoconnect: bool = True) -> Dict[str, Any]:
         async with self._conn_lock:
             await self._disconnect_locked()
             self.status_message = "Disconnected."
             self._record("Disconnected")
+            if disable_autoconnect and self.auto_connect_enabled:
+                self.auto_connect_enabled = False
+                self._save_autoconnect_state()
+                self._record("Auto-reconnect paused (press Connect to reconnect and re-enable auto-connect).")
             self._broadcast()
             return self.snapshot()
 
@@ -444,7 +604,19 @@ class GymBridge:
                 await client.disconnect()
 
     async def close(self) -> None:
-        await self.disconnect()
+        # Clean shutdown must NOT disable auto-connect or mark it paused in bridge_state.json.
+        self._closing = True
+        for t in (self._autoconnect_kick, self._autoconnect_task):
+            if t is not None and not t.done():
+                t.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await t
+        self._autoconnect_kick = None
+        self._autoconnect_task = None
+        async with self._conn_lock:
+            await self._disconnect_locked()
+        self.status_message = "Disconnected."
+        self._broadcast()
         link, self._proxy_link = self._proxy_link, None
         if link is not None:
             with suppress(Exception):
@@ -537,7 +709,6 @@ class GymBridge:
 
 # ---------------- HTTP layer ----------------
 BRIDGE_KEY = web.AppKey("bridge", GymBridge)
-AUTO_TASK_KEY = web.AppKey("autoconnect_task", asyncio.Task)
 
 @web.middleware
 async def security_middleware(request: web.Request, handler):
@@ -645,6 +816,24 @@ async def handle_disconnect(request: web.Request) -> web.Response:
     bridge: GymBridge = request.app[BRIDGE_KEY]
     await bridge.disconnect()
     return _ok(bridge)
+
+
+async def handle_autoconnect(request: web.Request) -> web.Response:
+    bridge: GymBridge = request.app[BRIDGE_KEY]
+    body = await _json_body(request)
+    snap = bridge.configure_autoconnect(
+        enabled=body.get("enabled"),
+        address=body.get("address"),
+        name_hint=body.get("name_hint"),
+        interval_s=body.get("interval_s", body.get("reconnect_interval")),
+    )
+    bridge._record(f"Auto-connect settings: enabled={snap['enabled']}, target={snap['address'] or 'none'}, interval={snap['interval_s']}s")
+    bridge._broadcast()
+    if body.get("connect_now") is True and not bridge.is_connected():
+        if bridge._autoconnect_kick is not None and not bridge._autoconnect_kick.done():
+            bridge._autoconnect_kick.cancel()
+        bridge._autoconnect_kick = asyncio.create_task(bridge._auto_attempt_connect("manual API request"))
+    return _ok(bridge, auto_connect=snap)
 
 
 async def handle_scan(request: web.Request) -> web.Response:
@@ -1242,23 +1431,10 @@ def _import_export_zip(bridge: "GymBridge", raw_bytes: bytes, on_conflict: str) 
 
 
 async def _on_startup(app: web.Application) -> None:
-    bridge: GymBridge = app[BRIDGE_KEY]
-    if bridge.default_address:
-        async def auto():
-            try:
-                await bridge.connect(bridge.default_address, bridge.default_name)
-            except Exception:
-                logger.info("Auto-connect failed (can connect from UI): %s", bridge.status_message)
-
-        app[AUTO_TASK_KEY] = asyncio.create_task(auto())
+    app[BRIDGE_KEY].start_autoconnect()
 
 
 async def _on_cleanup(app: web.Application) -> None:
-    task = app.get(AUTO_TASK_KEY)
-    if task is not None and not task.done():
-        task.cancel()
-        with suppress(asyncio.CancelledError, Exception):
-            await task
     await app[BRIDGE_KEY].close()
 
 
@@ -1270,6 +1446,7 @@ def create_app(bridge: Optional[GymBridge] = None) -> web.Application:
     app.router.add_get("/api/events", handle_events)
     app.router.add_post("/api/connect", handle_connect)
     app.router.add_post("/api/disconnect", handle_disconnect)
+    app.router.add_post("/api/autoconnect", handle_autoconnect)
     app.router.add_post("/api/scan", handle_scan)
     app.router.add_post("/api/weight", handle_weight)
     app.router.add_post("/api/unload", handle_unload)
@@ -1314,6 +1491,21 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--hard-max-kg", type=float, default=75.0, help="Absolute ceiling per cable (default 75.0)")
     ap.add_argument("--interval", type=float, default=0.3, help="Telemetry poll interval seconds (default 0.3)")
     ap.add_argument("--data-dir", default=os.environ.get("INNODIGYM_DATA_DIR", ""), help="Directory for saved workout plans and history (default ~/.local/share/innodigym-ble or INNODIGYM_DATA_DIR)")
+    ac_group = ap.add_mutually_exclusive_group()
+    ac_group.add_argument(
+        "--auto-connect", dest="auto_connect", action="store_true", default=None,
+        help="Enable auto-connect on startup and periodic auto-reconnect (overrides saved session pause; default behavior).",
+    )
+    ac_group.add_argument(
+        "--no-auto-connect", dest="auto_connect", action="store_false",
+        help="Disable auto-connect on startup and periodic auto-reconnect.",
+    )
+    ap.add_argument(
+        "--reconnect-interval",
+        type=float,
+        default=None,
+        help="Seconds between auto-reconnect attempts while disconnected (default 600 = 10 min; 0 disables periodic reconnects). Last connected address is remembered across restarts in <data-dir>/bridge_state.json.",
+    )
     return ap
 
 
@@ -1329,6 +1521,8 @@ def main(argv: Optional[list] = None) -> None:
         hard_max_kg=args.hard_max_kg,
         poll_interval=max(0.05, args.interval),
         workout_data_dir=args.data_dir or None,
+        reconnect_interval=args.reconnect_interval,
+        auto_connect=args.auto_connect,
     )
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     app = create_app(bridge)

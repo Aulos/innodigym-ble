@@ -236,6 +236,11 @@
           <button type="button" id="scan-btn">Scan nearby (5s)</button>
           <button type="button" id="disconnect-btn" disabled>Disconnect</button>
         </div>
+        <div style="margin-block-start:0.55rem;">
+          <input type="checkbox" id="auto-conn-chk">
+          <label class="inline small" for="auto-conn-chk" style="font-weight:600;">Auto-connect &amp; auto-reconnect (every <span id="auto-conn-iv">10 min</span> while disconnected)</label>
+          <p class="small muted" id="auto-conn-info" style="margin:0.2rem 0 0;"></p>
+        </div>
       </form>
       <p class="small muted num" id="device-meta" style="margin-block-start:0.75rem;">Not connected.</p>
       <ul id="scan-results" class="scan-list" aria-label="Discovered devices"></ul>
@@ -749,6 +754,14 @@
       $('disconnect-btn').disabled = (!connected && !s.connecting) || inFlight.has($('disconnect-btn'));
       $('scan-btn').disabled = s.scanning || inFlight.has($('scan-btn'));
       $('scan-btn').textContent = s.scanning ? 'Scanning…' : 'Scan nearby (5s)';
+      const ac = s.auto_connect || {};
+      const acChk = $('auto-conn-chk');
+      if (document.activeElement !== acChk) acChk.checked = !!ac.enabled;
+      const ivSec = Number(ac.interval_s || 0);
+      $('auto-conn-iv').textContent = ivSec <= 0 ? 'disabled' : (ivSec >= 60 && ivSec % 60 === 0 ? `${Math.round(ivSec / 60)} min` : `${Math.round(ivSec)} s`);
+      $('auto-conn-info').textContent = ac.address
+        ? `Target: ${ac.address}${ac.active ? ' · saved across app restarts/updates (stored in data dir)' : ' · auto-reconnect paused'}`
+        : 'Target: none saved yet — connect once and it is remembered automatically.';
       if (!addrInitialized) {
         addrInitialized = true;
         addrInput.value = localStorage.getItem('innodigym.address') || s.default_address || '';
@@ -1306,6 +1319,16 @@
       if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
       return data;
     }
+
+    $('auto-conn-chk').addEventListener('change', async (e) => {
+      try {
+        const d = await postJSON('/api/autoconnect', { enabled: e.target.checked });
+        announce(e.target.checked ? 'Auto-connect & auto-reconnect enabled.' : 'Auto-connect disabled — manual connect still works.', 'success');
+      } catch (err) {
+        announce(err.message, 'error');
+        e.target.checked = !e.target.checked;
+      }
+    });
 
     $('wo-export-one').addEventListener('click', async () => {
       try {

@@ -1,6 +1,7 @@
 """HTTP + SSE + safety-guard tests for innodigym_ble.web (fake BLE, no hardware required)."""
 import asyncio
 import json
+import tempfile
 import time
 import unittest
 
@@ -51,6 +52,7 @@ class WebTestBase(unittest.IsolatedAsyncioTestCase):
     default_address = ""
 
     async def asyncSetUp(self):
+        self._tmp_data = tempfile.TemporaryDirectory()
         self.fakes = []
 
         def factory(address, name_hint):
@@ -70,6 +72,7 @@ class WebTestBase(unittest.IsolatedAsyncioTestCase):
             poll_interval=0.03,
             client_factory=factory,
             scanner=fake_scanner,
+            workout_data_dir=self._tmp_data.name,
         )
         self.app = create_app(self.bridge)
         self.server = TestServer(self.app)
@@ -83,6 +86,7 @@ class WebTestBase(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
         await self.server.close()
         await self.bridge.close()
+        self._tmp_data.cleanup()
 
     async def _post(self, path, body=None, headers=None):
         resp = await self.client.post(path, json=body if body is not None else {}, headers=headers)
