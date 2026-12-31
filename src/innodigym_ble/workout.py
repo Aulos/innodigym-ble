@@ -759,10 +759,12 @@ class WorkoutEngine:
             if self.phase in ("ready", "rest") and not self.paused:
                 await self._enter_active(now)
         elif cmd == "finish_set":
-            if self.phase == "active" and not self.paused:
+            # Safe direction only: finishing while paused still unloads tension and ends the set.
+            if self.phase == "active":
                 with suppress(Exception):
                     await self._unload_cb()
                 self._last_loaded = False
+                self.paused = False
                 await self._complete_set("finish_set")
         elif cmd == "skip_set":
             if self.phase in ("ready", "rest") and not self.paused:

@@ -20,6 +20,7 @@
       --danger-text: #ffffff;
     }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body {
       margin: 0;
       background: var(--bg);
@@ -47,6 +48,7 @@
     p { margin-block: 0.4rem; }
     .sub { color: var(--muted); margin-block-start: 0.25rem; font-size: 0.95rem; }
     main { padding-block-end: 2rem; display: grid; gap: 1rem; }
+    main > *, section, .grid-2 > * { min-width: 0; }
     section {
       background: var(--panel);
       border: 1px solid var(--border);
@@ -74,12 +76,25 @@
     .num { font-variant-numeric: tabular-nums; }
 
     #banner {
-      border-radius: 8px;
-      padding: 0.65rem 0.9rem;
-      border: 1px solid var(--border);
+      position: fixed;
+      inset-inline: 1rem;
+      inset-block-end: 1rem;
+      margin-inline: auto;
+      max-width: 640px;
+      z-index: 1000;
+      border-radius: 10px;
+      padding: 0.75rem 1rem;
+      border: 2px solid var(--border);
       background: var(--panel-2);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      font-weight: 600;
     }
-    #banner[hidden] { display: none; }
+    #banner-text { flex: 1; }
+    #banner-close { min-height: 36px; padding: 0.2rem 0.65rem; flex: none; }
     #banner.error { border-color: #f87171; background: #3b1219; color: #fecaca; }
     #banner.success { border-color: var(--ok); background: #0f2e22; color: #bbf7d0; }
 
@@ -89,6 +104,9 @@
     form { margin: 0; }
     label { display: block; font-weight: 600; margin-block-end: 0.25rem; }
     label.inline { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 500; margin-block-end: 0; }
+    label.auto-conn-label { display: flex; align-items: flex-start; gap: 0.5rem; font-weight: 600; cursor: pointer; margin-block-end: 0; }
+    label.auto-conn-label input { margin-block-start: 0.2rem; }
+    label.auto-conn-label span { flex: 1; }
     input, select, button {
       font: inherit;
       font-size: max(1rem, 1em);
@@ -137,6 +155,8 @@
     button:disabled { opacity: 0.5; cursor: not-allowed; }
     button.primary { background: #0369a1; border-color: #0ea5e9; color: #ffffff; }
     button.danger { background: var(--danger-bg); border-color: #ef4444; color: var(--danger-text); font-weight: 700; }
+    button.unload-btn { background: #f59e0b; border-color: #fcd34d; color: #111827; font-weight: 800; }
+    button.unload-btn:hover:not(:disabled) { border-color: #ffffff; }
     button.big { min-height: 56px; font-size: 1.05rem; }
 
     .btn-row { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-block-start: 0.75rem; align-items: center; }
@@ -179,10 +199,10 @@
     ol.event-log { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.86rem; color: var(--muted); max-height: 220px; overflow-y: auto; }
     ol.event-log time { color: var(--accent); margin-inline-end: 0.5rem; }
     code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; }
-    .wo-hero { font-size: 2.7rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.15; }
-    .wo-table-wrap { overflow-x: auto; margin-block-start: 0.6rem; }
-    .wo-table input, .wo-table select { width: 100%; min-width: 5.2rem; min-height: 42px; padding: 0.35rem 0.45rem; font-size: 0.95rem; border-radius: 6px; border: 1px solid #64748b; background: #0d1628; color: var(--text); }
-    .wo-table td:first-child input { min-width: 9rem; }
+    .metric dd.wo-hero { margin: 0.15rem 0 0; font-size: clamp(2.5rem, 6vw, 3.25rem); font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
+    .wo-table-wrap { overflow-x: auto; margin-block-start: 0.6rem; max-width: 100%; }
+    .wo-table input:not([type="checkbox"]):not([type="radio"]), .wo-table select { width: 100%; min-width: 5.2rem; min-height: 44px; padding: 0.35rem 0.45rem; font-size: 0.95rem; border-radius: 6px; border: 1px solid #64748b; background: #0d1628; color: var(--text); }
+    .wo-table td:first-child input[type="text"] { min-width: 9rem; }
     .wo-meta { font-size: 0.9rem; color: var(--muted); }
     .wo-ref-card { margin-block-start: 0.55rem; background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 0.5rem; text-align: center; }
     .wo-ref-img { display: block; margin: 0 auto; max-width: 100%; max-height: 280px; width: auto; height: auto; background: #fff; border-radius: 6px; }
@@ -219,7 +239,10 @@
   </header>
 
   <main id="main">
-    <div id="banner" hidden></div>
+    <div id="banner" role="status" hidden>
+      <span id="banner-text"></span>
+      <button type="button" id="banner-close" aria-label="Dismiss message">✕</button>
+    </div>
 
     <section aria-labelledby="conn-h">
       <h2 id="conn-h">1. Connection</h2>
@@ -237,8 +260,10 @@
           <button type="button" id="disconnect-btn" disabled>Disconnect</button>
         </div>
         <div style="margin-block-start:0.55rem;">
-          <input type="checkbox" id="auto-conn-chk">
-          <label class="inline small" for="auto-conn-chk" style="font-weight:600;">Auto-connect &amp; auto-reconnect (every <span id="auto-conn-iv">10 min</span> while disconnected)</label>
+          <label class="auto-conn-label small" for="auto-conn-chk">
+            <input type="checkbox" id="auto-conn-chk">
+            <span>Auto-connect &amp; auto-reconnect (every <span id="auto-conn-iv">10 min</span> while disconnected)</span>
+          </label>
           <p class="small muted" id="auto-conn-info" style="margin:0.2rem 0 0;"></p>
         </div>
       </form>
@@ -323,10 +348,8 @@
         <fieldset style="margin-block-start:0.75rem;">
           <legend>Workout automation options</legend>
           <div class="radio-grid">
-            <span><input type="checkbox" id="wo-auto-weight" checked>
-              <label class="inline" for="wo-auto-weight">Auto-set target weight while unloaded</label></span>
-            <span><input type="checkbox" id="wo-auto-unload">
-              <label class="inline" for="wo-auto-unload">Auto-unload on target reps (opt-in)</label></span>
+            <label class="inline"><input type="checkbox" id="wo-auto-weight" checked> <span>Auto-set target weight while unloaded</span></label>
+            <label class="inline"><input type="checkbox" id="wo-auto-unload"> <span>Auto-unload on target reps (opt-in)</span></label>
           </div>
         </fieldset>
 
@@ -334,20 +357,28 @@
           <button type="button" id="wo-start-btn" class="primary big">▶ Start workout</button>
           <button type="button" id="wo-new-btn">New plan</button>
           <button type="button" id="wo-edit-btn">Edit selected</button>
-          <button type="button" id="wo-del-btn">Delete</button>
+          <button type="button" id="wo-del-btn" class="danger">Delete</button>
         </div>
-        <div class="btn-row" style="margin-block-start:0.45rem;">
-          <button type="button" id="wo-export-one" title="Download a .zip archive containing this plan and all its image/animation files">Export selected (.zip)</button>
-          <button type="button" id="wo-export-all" title="Download a .zip archive containing all saved plans and their image/animation files">Export all (.zip)</button>
-          <button type="button" id="wo-export-json" title="Download plans only as plain JSON (without image files)">Export JSON</button>
-          <button type="button" id="wo-import-btn" title="Import a .zip workout archive (restores images/animations too) or a .json plan file">Import ZIP / JSON…</button>
-          <select id="wo-import-mode" aria-label="Import duplicate ID handling" title="What to do when an imported plan ID already exists (built-in IDs are never overwritten)">
-            <option value="rename">Rename duplicates</option>
-            <option value="skip">Skip duplicates</option>
-            <option value="overwrite">Overwrite same ID</option>
-          </select>
-          <input type="file" id="wo-import-file" accept=".zip,.json,application/zip,application/json" hidden>
-        </div>
+        <details class="io-details">
+          <summary>Import / Export plans (backup &amp; share)</summary>
+          <div class="btn-row">
+            <button type="button" id="wo-export-one" title="Download a .zip archive containing this plan and all its image/animation files">Export selected (.zip)</button>
+            <button type="button" id="wo-export-all" title="Download a .zip archive containing all saved plans and their image/animation files">Export all (.zip)</button>
+            <button type="button" id="wo-export-json" title="Download plans only as plain JSON (without image files)">Export JSON</button>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:flex-end;margin-block-start:0.6rem;">
+            <div>
+              <label for="wo-import-mode" class="small">If an imported plan ID already exists</label>
+              <select id="wo-import-mode" style="min-width:13rem;width:auto;" title="What to do when an imported plan ID already exists (built-in starter IDs are never overwritten)">
+                <option value="rename">Rename duplicates</option>
+                <option value="skip">Skip duplicates</option>
+                <option value="overwrite">Overwrite same ID</option>
+              </select>
+            </div>
+            <button type="button" id="wo-import-btn" title="Import a .zip workout archive (restores images/animations too) or a .json plan file">Import ZIP / JSON…</button>
+            <input type="file" id="wo-import-file" accept=".zip,.json,application/zip,application/json" hidden>
+          </div>
+        </details>
 
         <div id="wo-builder" hidden style="margin-block-start:1rem;border:1px solid var(--border);border-radius:10px;padding:0.85rem;background:var(--panel-2);">
           <form id="wo-builder-form" aria-label="Edit workout plan">
@@ -388,7 +419,7 @@
           <div id="wo-ref-cap" class="wo-ref-cap"></div>
         </div>
 
-        <div class="grid-2" style="margin-block-start:0.6rem;">
+        <dl class="grid-2 wo-active-metrics" style="margin-block-start:0.6rem;">
           <div class="metric">
             <dt>Reps this set</dt>
             <dd class="wo-hero" id="wo-reps-big">—</dd>
@@ -399,15 +430,15 @@
             <dd class="wo-hero" id="wo-rest-big">—</dd>
             <progress id="wo-rest-bar" max="60" value="0" aria-label="Rest timer progress"></progress>
           </div>
-        </div>
+        </dl>
         <p id="wo-target-line" class="small"></p>
         <p id="wo-force-line" class="small muted num"></p>
 
         <div class="btn-row">
-          <button type="button" id="wo-finish-set" class="primary">■ Finish set (Unload)</button>
+          <button type="button" id="wo-finish-set" class="primary">■ Finish set &amp; Unload</button>
           <button type="button" id="wo-skip-rest">Skip rest</button>
           <button type="button" id="wo-begin-set">Start set (no load)</button>
-          <button type="button" id="wo-load-now" class="danger" hidden>Load now (05 04)</button>
+          <button type="button" id="wo-load-now" class="danger" title="Protocol 05 04 — apply motor resistance now" hidden>Load now</button>
         </div>
         <div class="btn-row">
           <button type="button" id="wo-pause">Pause</button>
@@ -436,7 +467,7 @@
         <div class="callout">
           <strong>How loading works:</strong> set weight &amp; mode below while <strong>unloaded</strong>, then press the
           <strong>physical handle button</strong> on the machine to engage resistance. Release/press the handle button to stop,
-          or use <strong>Unload</strong> here to cut resistance remotely (<code>05 02</code>). Weight changes are refused by the server while loaded.
+          or use <strong>Unload</strong> here to cut resistance remotely. Weight changes are refused by the server while loaded.
         </div>
 
         <form id="weight-form" action="/api/weight" method="post" aria-labelledby="w-h">
@@ -469,23 +500,23 @@
         </form>
 
         <div class="btn-row" style="margin-block-start:1rem;">
-          <button type="button" id="unload-btn" class="danger big" disabled style="flex:1;">■ Unload — Stop Resistance (05 02)</button>
+          <button type="button" id="unload-btn" class="unload-btn big" disabled style="flex:1;" title="Protocol 05 02 — cuts motor resistance immediately">■ Unload — Stop Resistance</button>
         </div>
 
         <div id="load-section" hidden style="margin-block-start:1.25rem;">
           <form id="load-form" action="/api/load" method="post" aria-labelledby="load-sub-h">
             <fieldset style="border-color:var(--danger-bg);">
-              <legend id="load-sub-h">Remote Load (05 04)</legend>
+              <legend id="load-sub-h">Remote Load — Motor Tension ON</legend>
               <p class="load-callout callout" style="margin-block-end:0.6rem;">
-                Turns motor tension ON remotely (<strong>05 04 — hardware-verified on P1 Plus</strong>).
+                Turns motor tension ON remotely (<strong>hardware-verified on P1 Plus</strong>).
                 Stand clear of cables and handles, or hold the handle securely before enabling.
               </p>
-              <span style="display:flex;align-items:flex-start;gap:0.5rem;">
-                <input type="checkbox" id="confirm-load" name="confirm" required>
-                <label class="inline" for="confirm-load">I am clear of the handles and cables and confirm applying motor resistance.</label>
-              </span>
+              <label class="inline" style="align-items:flex-start;font-weight:600;">
+                <input type="checkbox" id="confirm-load" name="confirm" required style="margin-block-start:0.2rem;">
+                <span>I am clear of the handles and cables and confirm applying motor resistance.</span>
+              </label>
               <div class="btn-row">
-                <button type="submit" id="load-btn" class="danger">Load Resistance (05 04)</button>
+                <button type="submit" id="load-btn" class="danger" title="Protocol 05 04 — turns motor resistance ON remotely">Load Resistance</button>
               </div>
             </fieldset>
           </form>
@@ -544,15 +575,26 @@
     const pendingByForm = new Map();
 
     const MODE_LABELS = { standard: 'Standard', eccentric: 'Eccentric', chain: 'Chain / Spring', speed: 'Speed (isokinetic)', gear: 'Gear' };
+    const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+    const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 
+    let bannerTimer = null;
     function announce(msg, kind) {
       announcer.textContent = '';
       // Ensure repeated identical announcements are picked up by screen readers:
       setTimeout(() => { announcer.textContent = msg; }, 40);
+      $('banner-text').textContent = (kind === 'error' ? '⚠ ' : kind === 'success' ? '✓ ' : '') + msg;
       banner.hidden = false;
       banner.className = kind === 'error' ? 'error' : (kind === 'success' ? 'success' : '');
-      banner.textContent = (kind === 'error' ? '⚠ ' : kind === 'success' ? '✓ ' : '') + msg;
+      banner.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+      if (bannerTimer) clearTimeout(bannerTimer);
+      bannerTimer = null;
+      if (kind !== 'error') bannerTimer = setTimeout(() => { banner.hidden = true; }, 5000);
     }
+    $('banner-close').addEventListener('click', () => {
+      if (bannerTimer) clearTimeout(bannerTimer);
+      banner.hidden = true;
+    });
 
     // Relative API base works both at root (http://ip:port/) and under Home Assistant Ingress
     // (/api/hassio_ingress/<token>/), regardless of trailing slash on location.pathname.
@@ -646,13 +688,19 @@
 
     $('weight-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (!weightInput.checkValidity()) {
+      const w = Number(weightInput.value);
+      const minW = parseFloat(weightInput.min), maxW = parseFloat(weightInput.max);
+      const validInput = Number.isFinite(w) && w >= minW && w <= maxW && weightInput.value.trim() !== '';
+      weightInput.setCustomValidity(validInput ? '' : `Enter a weight between ${minW} and ${maxW} kg.`);
+      if (!validInput || !weightInput.checkValidity()) {
+        if (!validInput) weightInput.setAttribute('aria-invalid', 'true');
         weightInput.reportValidity();
         weightInput.focus();
         return;
       }
+      weightInput.setCustomValidity('');
+      weightInput.removeAttribute('aria-invalid');
       const btn = $('weight-btn');
-      const w = parseFloat(weightInput.value);
       const checked = document.querySelector('input[name="mode"]:checked');
       const mode = checked ? checked.value : 'standard';
       track(e.target, btn);
@@ -660,7 +708,6 @@
         await postJSON('/api/weight', { weight_kg: w, mode });
         announce(`Set ${MODE_LABELS[mode] || mode} at ${w} kg per cable. Press the handle button to load.`, 'success');
       } catch (err) {
-        weightInput.setAttribute('aria-invalid', 'true');
         announce(err.message, 'error');
       } finally {
         untrack(e.target, btn);
@@ -1012,7 +1059,7 @@
 
     // ---- Guided workouts ----
     let woOverview = { presets: [], saved: [], history: [] };
-    let woSelectedPlanId = null;
+    let woSelectedPlanId = lsGet('innodigym.woPlanId') || null;
     let editingPlanId = null;
     let lastWoSelectSig = '';
     let lastWoResSig = '';
@@ -1057,6 +1104,7 @@
         if (d.workouts) {
           woOverview = d.workouts;
           renderWoPicker();
+          renderWoHistory();
         }
       } catch (e) {}
     }
@@ -1078,15 +1126,26 @@
           });
           sel.appendChild(og);
         };
-        addGroup('Starter plans', woOverview.presets || []);
         addGroup('Saved plans', woOverview.saved || []);
+        addGroup('Starter plans', woOverview.presets || []);
       }
       const plans = allPlans();
       if (!plans.length) return;
-      const want = woSelectedPlanId || sel.value || plans[0].id;
-      sel.value = plans.some((p) => p.id === want) ? want : plans[0].id;
+      const saved = woOverview.saved || [];
+      const fallback = (saved[0] || plans[0]).id;
+      const want = woSelectedPlanId || sel.value || fallback;
+      sel.value = plans.some((p) => p.id === want) ? want : fallback;
       woSelectedPlanId = sel.value;
+      lsSet('innodigym.woPlanId', woSelectedPlanId);
       renderWoPreview();
+    }
+
+    function summarizeValues(vals) {
+      const uniq = [...new Set((vals || []).map((v) => Number(v)).filter((v) => Number.isFinite(v)))].sort((a, b) => a - b);
+      if (!uniq.length) return '—';
+      if (uniq.length === 1) return String(uniq[0]);
+      if (uniq.length <= 3) return uniq.join('/');
+      return `${uniq[0]}–${uniq[uniq.length - 1]}`;
     }
 
     function resolveImageUrl(u) {
@@ -1101,6 +1160,13 @@
       box.textContent = '';
       const p = allPlans().find((x) => x.id === woSelectedPlanId);
       if (!p) { box.textContent = 'No plans available.'; return; }
+      const totalSets = p.exercises.reduce((n, ex) => n + ex.sets.length, 0);
+      const head = document.createElement('p');
+      head.className = 'small';
+      head.style.margin = '0 0 0.4rem';
+      head.innerHTML = '';
+      head.textContent = `${p.exercises.length} exercise${p.exercises.length === 1 ? '' : 's'} · ${totalSets} sets total`;
+      box.appendChild(head);
       p.exercises.forEach((ex) => {
         const el = document.createElement('div');
         el.className = 'wo-preview-item';
@@ -1112,9 +1178,10 @@
           el.appendChild(im);
         }
         const txt = document.createElement('div');
-        const nSets = ex.sets.length;
-        const s0 = ex.sets[0];
-        txt.textContent = `${ex.name}: ${nSets}×${s0.reps} reps @ ${s0.weight_kg} kg (${ex.mode}) · rest ${s0.rest_s}s`;
+        const repsTxt = summarizeValues(ex.sets.map((s) => s.reps));
+        const kgTxt = summarizeValues(ex.sets.map((s) => s.weight_kg));
+        const restTxt = summarizeValues(ex.sets.map((s) => s.rest_s ?? ex.rest_s ?? 60));
+        txt.textContent = `${ex.name}: ${ex.sets.length}× ${repsTxt} reps @ ${kgTxt} kg/cable · ${MODE_LABELS[ex.mode] || ex.mode} · rest ${restTxt}s${ex.image_mirror ? ' · mirrored' : ''}`;
         el.appendChild(txt);
         box.appendChild(el);
       });
@@ -1122,6 +1189,7 @@
 
     $('wo-select').addEventListener('change', () => {
       woSelectedPlanId = $('wo-select').value;
+      lsSet('innodigym.woPlanId', woSelectedPlanId);
       renderWoPreview();
     });
 
@@ -1266,6 +1334,7 @@
       try {
         const d = await postJSON('/api/workouts/save', { plan });
         woSelectedPlanId = (d.plan || {}).id || woSelectedPlanId;
+        lsSet('innodigym.woPlanId', woSelectedPlanId);
         await loadWoOverview();
         $('wo-builder').hidden = true;
         announce('Workout plan saved.', 'success');
@@ -1275,9 +1344,11 @@
     $('wo-del-btn').addEventListener('click', async () => {
       const p = allPlans().find((x) => x.id === woSelectedPlanId);
       if (!p || p.builtin) { announce('Starter plans cannot be deleted (use Edit selected to save a copy).', 'error'); return; }
+      if (!window.confirm(`Delete workout plan "${p.name}"? This cannot be undone (downloaded backups are unaffected).`)) return;
       try {
         await postJSON('/api/workouts/delete', { id: p.id });
         woSelectedPlanId = null;
+        lsSet('innodigym.woPlanId', '');
         await loadWoOverview();
         announce('Plan deleted.', 'success');
       } catch (err) { announce(err.message, 'error'); }
@@ -1386,6 +1457,7 @@
         await loadWoOverview();
         if ((d.plan_ids || []).length) {
           woSelectedPlanId = d.plan_ids[0];
+          lsSet('innodigym.woPlanId', woSelectedPlanId);
           renderWoPicker();
         }
         const changed = (d.imported || 0) + (d.renamed || 0) + (d.overwritten || 0);
@@ -1405,6 +1477,7 @@
 
     $('wo-start-btn').addEventListener('click', async () => {
       ensureAudio();
+      if (woSelectedPlanId) lsSet('innodigym.woPlanId', woSelectedPlanId);
       try {
         await postJSON('/api/workout/start', {
           plan_id: woSelectedPlanId,
@@ -1427,7 +1500,10 @@
       woAction(w.paused ? 'resume' : 'pause');
     });
     $('wo-skip-ex').addEventListener('click', () => woAction('skip_exercise'));
-    $('wo-stop').addEventListener('click', () => woAction('stop'));
+    $('wo-stop').addEventListener('click', () => {
+      if (!window.confirm('Stop this workout now? Sets completed so far are saved, remaining sets are discarded.')) return;
+      woAction('stop');
+    });
     $('wo-dismiss').addEventListener('click', () => woAction('dismiss'));
     $('wo-load-now').addEventListener('click', async () => {
       if (!window.confirm('Apply motor resistance now? Hold the handle or stand clear of cables.')) return;
@@ -1484,7 +1560,7 @@
         const t = s.telemetry || {};
         $('wo-force-line').textContent = `Now force L/R: ${fmt(t.force_kg_l)} / ${fmt(t.force_kg_r)} kg · Peak set L/R: ${w.peak_force_l} / ${w.peak_force_r} kg · ${s.loaded ? 'LOADED' : 'unloaded'}`;
 
-        $('wo-finish-set').disabled = !(w.phase === 'active' && !w.paused);
+        $('wo-finish-set').disabled = !(w.phase === 'active');
         $('wo-skip-rest').disabled = !(w.phase === 'rest' && !w.paused);
         $('wo-begin-set').disabled = !(w.phase === 'ready' && !w.paused);
         $('wo-load-now').hidden = !s.allow_load;
@@ -1528,17 +1604,44 @@
       lastWoTarget = !!w.target_reached;
     }
 
+    function fmtDuration(s) {
+      const sec = Math.max(0, Math.round(Number(s) || 0));
+      const m = Math.floor(sec / 60);
+      return m ? `${m}m ${sec % 60}s` : `${sec}s`;
+    }
+
     function renderWoHistory() {
       const h = woOverview.history || [];
-      const sig = JSON.stringify(h.slice(0, 8).map((x) => x.id + x.sets_completed));
+      const sig = JSON.stringify(h.slice(0, 8).map((x) => [x.id, x.status, x.sets_completed, x.total_reps, x.duration_s]));
       if (sig === lastWoHistSig) return;
       lastWoHistSig = sig;
       const ul = $('wo-history'); ul.textContent = '';
       if (!h.length) { const li = document.createElement('li'); li.textContent = 'No workout sessions recorded yet.'; ul.appendChild(li); return; }
       h.slice(0, 8).forEach((x) => {
         const li = document.createElement('li');
+        li.style.fontFamily = 'inherit';
+        const det = document.createElement('details');
+        det.style.margin = '0.15rem 0';
+        const sum = document.createElement('summary');
+        sum.style.minHeight = '32px';
+        sum.style.color = 'var(--text)';
         const dt = new Date((x.ended_wall || 0) * 1000).toLocaleString();
-        li.textContent = `${dt} — ${x.plan_name}: ${x.sets_completed} sets, ${x.total_reps} reps (${x.status})`;
+        sum.textContent = `${dt} — ${x.plan_name}: ${x.sets_completed} sets, ${x.total_reps} reps${x.duration_s ? ', ' + fmtDuration(x.duration_s) : ''} (${x.status})`;
+        det.appendChild(sum);
+        const per = x.per_exercise || {};
+        const names = Object.keys(per);
+        if (names.length) {
+          const sub = document.createElement('ul');
+          sub.className = 'small muted';
+          names.forEach((n) => {
+            const d = per[n];
+            const item = document.createElement('li');
+            item.textContent = `${n}: ${d.sets} sets, ${d.reps} reps @ ${d.weight_kg} kg/cable`;
+            sub.appendChild(item);
+          });
+          det.appendChild(sub);
+        }
+        li.appendChild(det);
         ul.appendChild(li);
       });
     }

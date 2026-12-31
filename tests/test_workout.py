@@ -217,6 +217,24 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(e.results), 1)
         self.assertEqual(e.results[0]["reason"], "auto_unload")
 
+    async def test_finish_set_while_paused_unloads_and_completes(self):
+        e = self.h.engine
+        await e.start(PLAN)
+        self.h.loaded = True
+        await self.h.tick()
+        self.assertEqual(e.phase, "active")
+        await e.action("pause")
+        self.assertTrue(e.snapshot()["paused"])
+
+        unloads_before = self.h.unloads
+        await self.h.tick(reps_l=102)
+        await e.action("finish_set")
+        self.assertGreater(self.h.unloads, unloads_before)
+        self.assertFalse(self.h.loaded)
+        self.assertFalse(e.snapshot()["paused"])
+        self.assertEqual(e.phase, "rest")
+        self.assertEqual(len(e.results), 1)
+
     async def test_pause_stop_and_persistence_across_restart(self):
         e = self.h.engine
         saved = e.save_plan(PLAN)
