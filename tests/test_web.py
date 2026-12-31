@@ -100,7 +100,7 @@ class WebTestBase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.status, 200)
         self.assertIn("text/html", resp.headers["Content-Type"])
         html = await resp.text()
-        for marker in ('id="weight-form"', 'id="unload-btn"', 'id="volume-form"', "EventSource('/api/events')", 'aria-live="polite"'):
+        for marker in ('id="weight-form"', 'id="unload-btn"', 'id="volume-form"', "EventSource(API_BASE + 'api/events')", 'aria-live="polite"'):
             self.assertIn(marker, html)
         self.assertIn('id="load-section" hidden', html)
 

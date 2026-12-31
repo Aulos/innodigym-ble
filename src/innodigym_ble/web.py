@@ -21,6 +21,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import time
 from collections import deque
 from contextlib import suppress
@@ -53,6 +54,8 @@ class GymBridge:
         *,
         default_address: str = "",
         default_name: str = "",
+        esphome_proxy: str = "",
+        esphome_noise_psk: str = "",
         allow_load: bool = False,
         force_limits: bool = False,
         hard_max_kg: float = 75.0,
@@ -62,6 +65,9 @@ class GymBridge:
     ):
         self.default_address = default_address
         self.default_name = default_name
+        self.esphome_proxy = (esphome_proxy or "").strip()
+        self.esphome_noise_psk = (esphome_noise_psk or "").strip()
+        self._proxy_link = None
         self.allow_load = allow_load
         self.force_limits = force_limits
         self.hard_max_kg = hard_max_kg
@@ -101,9 +107,36 @@ class GymBridge:
         stamp = time.strftime("%H:%M:%S")
         self.events.append({"ts": stamp, "text": text})
 
+    async def _ensure_proxy_link(self):
+        if self._proxy_link is None:
+            from .esphome_proxy import ESPHomeProxyLink
+
+            self._proxy_link = ESPHomeProxyLink(self.esphome_proxy, self.esphome_noise_psk)
+        await self._proxy_link.ensure_started()
+        return self._proxy_link
+
+    async def _scan_rows(self, seconds: float, include_all: bool) -> List[Dict[str, Any]]:
+        if self.esphome_proxy:
+            link = await self._ensure_proxy_link()
+            return await link.scan(scan_seconds=seconds, include_all=include_all)
+        return await self._scanner(scan_seconds=seconds, include_all=include_all)
+
+    def _proxy_client_factory(self, address: str):
+        if self._proxy_link is None:
+            raise RuntimeError("Proxy link not initialized yet")
+        return self._proxy_link.make_client(address)
+
     def _make_client(self, address: str, name_hint: str) -> InnodigymClient:
         if self._client_factory is not None:
             return self._client_factory(address, name_hint)
+        if self.esphome_proxy:
+            return InnodigymClient(
+                address,
+                name_hint=name_hint,
+                allow_load=self.allow_load,
+                hard_max_kg=self.hard_max_kg,
+                ble_client_factory=self._proxy_client_factory,
+            )
         return InnodigymClient(
             address,
             name_hint=name_hint,
@@ -163,6 +196,7 @@ class GymBridge:
             "connecting": self.connecting,
             "address": self.address or (c.address_or_device if c else "") or "",
             "default_address": self.default_address,
+            "esphome_proxy": self.esphome_proxy or None,
             "session_id": self.session_id,
             "model": (c.model_label if c else "") or self.model_label or "Innodigym",
             "family": (c.family.value if c else "") or self.family_value or "",
@@ -204,7 +238,11 @@ class GymBridge:
 
     # ---------------- actions ----------------
     async def connect(self, address: str = "", name_hint: str = "") -> Dict[str, Any]:
+        if self.connecting:
+            raise RuntimeError("Connection already in progress — wait for the current attempt to finish.")
         async with self._conn_lock:
+            if self.connecting:
+                raise RuntimeError("Connection already in progress — wait for the current attempt to finish.")
             if self.connecting:
                 raise RuntimeError("Connection already in progress.")
             if self.is_connected() and self.client is not None:
@@ -223,7 +261,7 @@ class GymBridge:
                 if not address:
                     self.status_message = "Scanning for a nearby Innodigym machine…"
                     self._broadcast()
-                    rows = await self._scanner(scan_seconds=5.0, include_all=False)
+                    rows = await self._scan_rows(5.0, False)
                     candidates = [
                         r for r in rows
                         if r.get("family") in ("p1", "omni")
@@ -239,6 +277,11 @@ class GymBridge:
                     address = candidates[0]["address"]
                     name_hint = name_hint or candidates[0].get("name") or ""
 
+                if self.esphome_proxy:
+                    try:
+                        await self._ensure_proxy_link()
+                    except Exception as e:
+                        raise RuntimeError(f"Could not connect to ESPHome proxy {self.esphome_proxy}: {e}") from e
                 client = self._make_client(address, name_hint)
                 self._wire_callbacks(client)
                 await client.connect()
@@ -357,12 +400,16 @@ class GymBridge:
 
     async def close(self) -> None:
         await self.disconnect()
+        link, self._proxy_link = self._proxy_link, None
+        if link is not None:
+            with suppress(Exception):
+                await asyncio.wait_for(link.stop(), timeout=5.0)
 
     async def scan(self, include_all: bool = False, seconds: float = 5.0) -> List[Dict[str, Any]]:
         self.scanning = True
         self._broadcast()
         try:
-            rows = await self._scanner(scan_seconds=seconds, include_all=include_all)
+            rows = await self._scan_rows(seconds, include_all)
             if not include_all:
                 rows = [
                     r for r in rows
@@ -450,11 +497,15 @@ AUTO_TASK_KEY = web.AppKey("autoconnect_task", asyncio.Task)
 @web.middleware
 async def security_middleware(request: web.Request, handler):
     if request.method not in ("GET", "HEAD", "OPTIONS"):
-        if request.headers.get("Sec-Fetch-Site") == "cross-site":
+        sfs = request.headers.get("Sec-Fetch-Site", "")
+        if sfs == "cross-site":
             return web.json_response({"ok": False, "error": "Cross-site requests are forbidden."}, status=403)
         origin = request.headers.get("Origin")
         if origin and urlsplit(origin).netloc != request.headers.get("Host", ""):
-            return web.json_response({"ok": False, "error": "Request Origin does not match Host."}, status=403)
+            # HA Ingress reverse-proxy may present an internal Host while browser Origin is HA's URL.
+            # Sec-Fetch-Site and X-Ingress-Path are not forgeable by cross-site browser forms.
+            if sfs != "same-origin" and "X-Ingress-Path" not in request.headers:
+                return web.json_response({"ok": False, "error": "Request Origin does not match Host."}, status=403)
     return await handler(request)
 
 
@@ -640,6 +691,16 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--port", type=int, default=8080, help="TCP port (default 8080)")
     ap.add_argument("-a", "--address", default="", help="BLE MAC / CoreBluetooth UUID to auto-connect on startup")
     ap.add_argument("-n", "--name-hint", default="", help="Advertised name hint for auto-connect (e.g. 'P1 Plus')")
+    ap.add_argument(
+        "--esphome-proxy",
+        default=os.environ.get("INNODIGYM_ESPHOME_PROXY", ""),
+        help="IP/hostname of an ESPHome Bluetooth proxy (TCP 6053) instead of local Bluetooth adapter",
+    )
+    ap.add_argument(
+        "--esphome-noise-psk",
+        default=os.environ.get("INNODIGYM_ESPHOME_NOISE_PSK", ""),
+        help="ESPHome Noise encryption key (api.encryption.key) for the proxy, if encryption is enabled",
+    )
     ap.add_argument("--allow-load", action="store_true", help="Enable guarded remote Load (05 04) button (off by default)")
     ap.add_argument("--force-limits", action="store_true", help="Allow weights below machine min_weight (still capped by --hard-max-kg)")
     ap.add_argument("--hard-max-kg", type=float, default=75.0, help="Absolute ceiling per cable (default 75.0)")
@@ -652,6 +713,8 @@ def main(argv: Optional[list] = None) -> None:
     bridge = GymBridge(
         default_address=args.address,
         default_name=args.name_hint,
+        esphome_proxy=args.esphome_proxy,
+        esphome_noise_psk=args.esphome_noise_psk,
         allow_load=args.allow_load,
         force_limits=args.force_limits,
         hard_max_kg=args.hard_max_kg,

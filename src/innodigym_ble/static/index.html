@@ -415,8 +415,13 @@
       banner.textContent = (kind === 'error' ? '⚠ ' : kind === 'success' ? '✓ ' : '') + msg;
     }
 
+    // Relative API base works both at root (http://ip:port/) and under Home Assistant Ingress
+    // (/api/hassio_ingress/<token>/), regardless of trailing slash on location.pathname.
+    const API_BASE = window.location.pathname.endsWith('/') ? window.location.pathname : window.location.pathname + '/';
+
     async function postJSON(url, body) {
-      const res = await fetch(url, {
+      const target = API_BASE + url.replace(/^\/+/, '');
+      const res = await fetch(target, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body || {}),
@@ -624,6 +629,7 @@
       if (info.min_kg != null && info.max_kg != null) metaBits.push(`Range: ${info.min_kg}–${info.max_kg} kg/cable`);
       if (info.protocol_version != null) metaBits.push(`Protocol: ${info.protocol_version} (V6)`);
       if (s.radio_fw) metaBits.push(`Radio FW: ${s.radio_fw}`);
+      if (s.esphome_proxy) metaBits.push(`ESPHome proxy: ${s.esphome_proxy}`);
       $('device-meta').textContent = metaBits.length ? metaBits.join('  ·  ') : 'Not connected — connect to read machine limits and telemetry.';
 
       // Scan results: only rebuild DOM when changed (keeps keyboard focus stable)
@@ -857,11 +863,17 @@
     window.addEventListener('resize', drawChart);
 
     // ---- SSE live stream (native auto-reconnect) ----
-    const es = new EventSource('/api/events');
+    const es = new EventSource(API_BASE + 'api/events');
     es.onmessage = (ev) => {
       try { render(JSON.parse(ev.data)); } catch (e) { console.error('Bad SSE payload', e); }
     };
-    es.onopen = () => { if (!lastState) fetch('/api/state').then((r) => r.json()).then(render).catch(() => {}); };
+    es.onopen = () => { if (!lastState) fetch(API_BASE + 'api/state').then((r) => r.json()).then(render).catch(() => {}); };
+    // Fallback polling if a proxy buffers SSE or while stream reconnects:
+    setInterval(() => {
+      if (es.readyState !== EventSource.OPEN) {
+        fetch(API_BASE + 'api/state').then((r) => r.json()).then(render).catch(() => {});
+      }
+    }, 4000);
     es.onerror = () => {
       const cb = $('conn-badge');
       if (cb.textContent === '○ Disconnected') {
