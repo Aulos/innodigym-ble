@@ -13,7 +13,20 @@ Tested live on an **Innodigym P1 Plus** (`WLT3266_R22_V227.02.23`, `protocol_ver
 See `PROTOCOL.md` for the full protocol specification and `docs/P1_PLUS_VERIFIED.md` for raw verification logs.
 
 ## Install
+From PyPI:
 ```bash
+pip install innodigym-ble
+# Optional extras:
+pip install "innodigym-ble[web]"      # web UI (aiohttp)
+pip install "innodigym-ble[mcp]"      # MCP server
+pip install "innodigym-ble[esphome]"  # ESPHome Bluetooth proxy support
+pip install "innodigym-ble[all]"      # all extras
+```
+
+From source (editable):
+```bash
+git clone https://github.com/Aulos/innodigym-ble.git
+cd innodigym-ble
 python3 -m venv .venv
 source .venv/bin/activate       # Windows: .venv\Scripts\activate
 pip install -e .
@@ -48,10 +61,10 @@ python -m innodigym_ble --help
 Optional extra (`aiohttp`); installs the `innodigym-web` command:
 
 ```bash
-pip install -e ".[web]"
+pip install "innodigym-ble[web]"
 
 # Auto-connect to your machine on startup (or omit --address and Scan/Connect in the page):
-innodigym-web --address 57:4C:54:32:69:C2
+innodigym-web -n "P1 Plus"
 # Open http://127.0.0.1:8080
 ```
 
@@ -69,7 +82,7 @@ Non-GET requests are protected against cross-site CSRF (`Origin` / `Sec-Fetch-Si
 Expose gym status, workout telemetry summaries, and safe controls to MCP-compatible AI assistants. The MCP server talks HTTP/SSE to `innodigym-web` (so it never competes for Bluetooth with HA or the web UI).
 
 ```bash
-pip install -e ".[mcp]"
+pip install "innodigym-ble[mcp]"
 # Stdio (default — for MCP clients that spawn a subprocess):
 innodigym-mcp --bridge-url http://127.0.0.1:8080
 # Or streamable HTTP (LAN clients, endpoint http://HOST:8766/mcp):
@@ -81,13 +94,13 @@ Client config example (stdio JSON):
 {
   "mcpServers": {
     "innodigym": {
-      "command": "/path/to/innodigym-ble/.venv/bin/innodigym-mcp",
+      "command": "innodigym-mcp",
       "args": ["--bridge-url", "http://127.0.0.1:8080"]
     }
   }
 }
 ```
-Pi CLI alternative: `pi mcp add innodigym -- /path/to/innodigym-ble/.venv/bin/innodigym-mcp --bridge-url http://127.0.0.1:8080`.
+Pi CLI alternative: `pi mcp add innodigym -- innodigym-mcp --bridge-url http://127.0.0.1:8080`.
 
 Tools provided:
 - `get_gym_status()` — connection, load state (loaded vs idle), mode, target weights, live force/reps, limits, volume.

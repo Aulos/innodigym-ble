@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,6 +8,16 @@ version = "0.1.0"
 description = "Async Python BLE library and CLI for Innodigym smart gyms (P1 Max/Plus/Lite and Omni read-only) using Bleak"
 readme = "README.md"
 requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "Aulos"}]
+keywords = ["innodigym", "ble", "bluetooth", "bleak", "fitness"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Hardware",
+]
 dependencies = ["bleak>=0.21.0"]
 
 [project.optional-dependencies]
@@ -15,6 +25,10 @@ web = ["aiohttp>=3.9"]
 mcp = ["mcp>=1.12,<2", "aiohttp>=3.9"]
 esphome = ["bleak-esphome==4.0.0", "habluetooth==7.2.1", "bleak==3.0.2", "aioesphomeapi==46.30.0", "aiohttp>=3.9"]
 all = ["aiohttp>=3.9", "mcp>=1.12,<2", "bleak-esphome==4.0.0", "habluetooth==7.2.1", "bleak==3.0.2", "aioesphomeapi==46.30.0"]
+
+[project.urls]
+Repository = "https://github.com/Aulos/innodigym-ble"
+Issues = "https://github.com/Aulos/innodigym-ble/issues"
 
 [project.scripts]
 innodigym-ble = "innodigym_ble.cli:main"
