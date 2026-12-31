@@ -91,6 +91,9 @@ asyncio.run(main())
 ```
 To use a callback API, set `c.on_telemetry`, `c.on_button_event`, `c.on_ack`, or `c.on_equipment_info`.
 
+## Home Assistant integration
+A native custom integration lives in `custom_components/innodigym/` (config flow UI, SSE push telemetry, weight/mode/volume controls, Unload and optional Load button). It talks to `innodigym-web` over your LAN, so Home Assistant never touches the gym's Bluetooth directly. See `docs/HOME_ASSISTANT.md` for install and automation examples.
+
 ## Safety rules built into the client
 1. **Weights are per cable.** Never hardcode max weight — always use `01` info limits (and optional `--hard-max-kg` ceiling).
 2. **Never turns resistance on by itself.** `05 04` (load) is never sent by `set-weight` or `monitor` and is disabled in the library unless constructed with `allow_load=True`. Load with the physical handle button.

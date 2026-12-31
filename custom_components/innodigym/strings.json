@@ -1,0 +1,68 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to your innodigym-web bridge",
+        "description": "Enter the URL of the innodigym-web server on the PC that talks Bluetooth to your gym. Home Assistant connects to it over your LAN (do not point this at the gym's Bluetooth address).",
+        "data": {
+          "url": "Bridge URL (http://IP:8080)"
+        }
+      },
+      "reconfigure": {
+        "title": "Update bridge URL",
+        "description": "Change the URL of your innodigym-web server.",
+        "data": {
+          "url": "Bridge URL (http://IP:8080)"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Please enter a valid URL (e.g. http://192.168.2.18:8080).",
+      "cannot_connect": "Could not reach innodigym-web from Home Assistant at that URL. Check that HA's host can reach the bridge machine and port 8080, and that innodigym-web is running.",
+      "not_bridge": "Something answered at that URL, but it is not an innodigym-web server."
+    },
+    "abort": {
+      "already_configured": "This bridge URL is already configured."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "ble_connected": {
+        "name": "Machine BLE connection",
+        "state": {
+          "on": "Connected",
+          "off": "Disconnected"
+        }
+      },
+      "loaded": {
+        "name": "Resistance loaded",
+        "state": {
+          "on": "Loaded",
+          "off": "Idle (unloaded)"
+        }
+      }
+    },
+    "sensor": {
+      "force_left": { "name": "Left force" },
+      "force_right": { "name": "Right force" },
+      "reps_left": { "name": "Left reps" },
+      "reps_right": { "name": "Right reps" },
+      "mode": { "name": "Resistance mode" },
+      "position_left": { "name": "Left position" },
+      "position_right": { "name": "Right position" },
+      "velocity": { "name": "Velocity" }
+    },
+    "number": {
+      "target_weight": { "name": "Target weight (per cable)" },
+      "volume": { "name": "Buzzer volume" }
+    },
+    "select": {
+      "mode_select": { "name": "Mode" }
+    },
+    "button": {
+      "unload": { "name": "Unload (stop resistance)" },
+      "load": { "name": "Load resistance (05 04)" },
+      "reconnect": { "name": "Reconnect gym (BLE)" }
+    }
+  }
+}

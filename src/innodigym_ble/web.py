@@ -260,6 +260,14 @@ class GymBridge:
 
                 self.status_message = f"Connected to {self.model_label} at {address}"
                 self._record(f"Connected to {self.model_label} ({address})")
+                # Best-effort initial telemetry so connect() snapshot already has live data:
+                with suppress(Exception):
+                    res = await client.poll_telemetry(timeout=1.5, retries=1)
+                    if isinstance(res, p.Telemetry):
+                        d = telemetry_to_dict(res)
+                        d["freq_l"] = res.left_frequency
+                        d["freq_r"] = res.right_frequency
+                        self._tel_dict = d
                 self._poll_task = asyncio.create_task(self._poll_loop(client))
                 try:
                     await self.get_volume()
@@ -397,6 +405,10 @@ class GymBridge:
         if confirm is not True:
             raise ValueError("Explicit confirmation required (confirm=true) to apply motor resistance.")
         client = self._require_client()
+        if client.is_loaded:
+            raise PermissionError("Machine already reports LOADED. Press Unload or release handle before loading again.")
+        if client.last_telemetry is None or (time.monotonic() - client.last_telemetry_ts) > 5.0:
+            raise RuntimeError("Refusing Load: no fresh telemetry (<5 s old). Check BLE link and retry.")
         wire = await client.load_explicitly_confirmed()
         self._record("Sent LOAD (05 04) [--allow-load]")
         self.status_message = "Remote Load (05 04) sent. Use Unload or handle button to stop resistance."

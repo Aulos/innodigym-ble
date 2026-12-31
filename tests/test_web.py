@@ -1,6 +1,7 @@
 """HTTP + SSE + safety-guard tests for innodigym_ble.web (fake BLE, no hardware required)."""
 import asyncio
 import json
+import time
 import unittest
 
 from aiohttp.test_utils import TestClient, TestServer
@@ -254,6 +255,23 @@ class WebAllowLoadTests(WebTestBase):
         self.assertEqual(status, 400)
         self.assertFalse(any(pl.startswith(b"\x05\x04") for pl in fake.decoded_written))
 
+        # Already-loaded guard refuses a second Load and writes nothing:
+        fake.loaded = True
+        self.bridge.client.button_loaded = True
+        self.bridge.client.last_telemetry_ts = 0.0  # stale
+        status, data = await self._post("/api/load", {"confirm": True})
+        self.assertEqual(status, 403, data)
+        # Fresh-telemetry guard refuses Load when telemetry is stale:
+        fake.loaded = False
+        self.bridge.client.button_loaded = False
+        self.bridge.client.last_telemetry_ts = time.monotonic() - 60.0
+        self.bridge._poll_task.cancel()
+        status, data = await self._post("/api/load", {"confirm": True})
+        self.assertEqual(status, 409, data)
+        self.assertFalse(any(pl.startswith(b"\x05\x04") for pl in fake.decoded_written))
+
+        # Healthy unloaded + fresh telemetry -> Load goes out:
+        await self.bridge.client.poll_telemetry()
         status, data = await self._post("/api/load", {"confirm": True})
         self.assertEqual(status, 200, data)
         self.assertIn(b"\x05\x04", fake.decoded_written)
