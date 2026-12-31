@@ -166,3 +166,18 @@ rfkill unblock bluetooth
 bluetoothctl power on
 ```
 On headless sessions you may need `bluetooth` group membership or `sudo` for BlueZ D-Bus access.
+
+## CI and releases (GitHub Actions)
+`.github/workflows/release.yml` runs on every push to `main` and PR:
+- **Tests**: protocol/client tests on Python 3.10 (base package), full suite on Python 3.12 (`all` extras).
+- **Build**: builds sdist + wheel, smoke-tests installing the wheel, uploads `dist` artifact.
+- **Publish**: runs only on a **published GitHub Release** (`v*` tag matching `pyproject.toml` `version`) or a manual **Run workflow** dispatch:
+  1. Re-runs tests and build.
+  2. Verifies the release tag matches `version` in `pyproject.toml`.
+  3. Uploads distributions to PyPI using the `PYPI_API_TOKEN` repository secret (`skip-existing: true`, serialized via the `pypi` environment).
+  4. Attaches the `.whl` and `.tar.gz` to the GitHub Release.
+
+To cut a release:
+1. Bump `version` in `pyproject.toml` and `src/innodigym_ble/__init__.py`, commit and push to `main`.
+2. Publish a GitHub Release (or run `gh release create v0.3.0 --generate-notes`).
+   To publish manually without a GitHub Release: `gh workflow run release.yml --ref main`.

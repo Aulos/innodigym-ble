@@ -1,0 +1,100 @@
+name: CI & PyPI Release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+      - name: Install package
+        run: |
+          uv venv --python ${{ matrix.python-version }} .venv
+          if [ "${{ matrix.python-version }}" = "3.10" ]; then
+            # Optional esphome extras require Python >=3.11; test base package on 3.10.
+            uv pip install --python .venv/bin/python -e .
+          else
+            uv pip install --python .venv/bin/python -e ".[all]"
+          fi
+      - name: Run tests
+        run: |
+          if [ "${{ matrix.python-version }}" = "3.10" ]; then
+            .venv/bin/python -m unittest tests.test_protocol tests.test_client
+          else
+            .venv/bin/python -m unittest discover -s tests
+          fi
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - name: Build sdist and wheel
+        run: uv build
+      - name: Smoke-test built wheel
+        run: |
+          uv venv --python 3.12 /tmp/wheel-check
+          uv pip install --python /tmp/wheel-check/bin/python dist/*.whl
+          /tmp/wheel-check/bin/python -c "import innodigym_ble"
+          /tmp/wheel-check/bin/innodigym-ble --help > /dev/null
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pypi-publish
+      cancel-in-progress: false
+    environment: pypi
+    permissions:
+      contents: write # upload release assets to GitHub Release
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify release tag matches package version
+        if: github.event_name == 'release'
+        run: |
+          VERSION=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)
+          TAG="${{ github.event.release.tag_name }}"
+          if [ "$TAG" != "v$VERSION" ] && [ "$TAG" != "$VERSION" ]; then
+            echo "::error::Release tag '$TAG' does not match pyproject.toml version '$VERSION'"
+            exit 1
+          fi
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          skip-existing: true
+      - name: Attach distributions to GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/* --clobber
