@@ -22,7 +22,7 @@ WORKOUT_MODES = ("standard", "eccentric", "chain", "speed")
 REP_SOURCES = ("max", "min", "left", "right")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 IMAGE_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
-IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")
 DATA_IMAGE_RE = re.compile(r"^data:image/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]+$", re.IGNORECASE)
 MAX_HISTORY = 200
 
@@ -104,7 +104,7 @@ def clean_image_ref(val: Any, field: str = "image") -> str:
         return s
     if len(s) <= 512_000 and DATA_IMAGE_RE.match(s):
         return s
-    raise ValueError(f"{field} must be an image filename (.png/.jpg/.jpeg/.webp/.gif), http(s) URL, or base64 image data URL")
+    raise ValueError(f"{field} must be an image filename (.png/.jpg/.jpeg/.webp/.gif/.svg), http(s) URL, or base64 image data URL")
 
 
 def _num(val: Any, field: str, lo: float, hi: float) -> float:

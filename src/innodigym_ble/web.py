@@ -24,8 +24,10 @@ import binascii
 import json
 import logging
 import os
+import re
 import time
 import uuid
+import xml.etree.ElementTree as ET
 from collections import deque
 from contextlib import suppress
 from pathlib import Path
@@ -741,7 +743,132 @@ _IMAGE_MIMES = {
     ".jpeg": "image/jpeg",
     ".gif": "image/gif",
     ".webp": "image/webp",
+    ".svg": "image/svg+xml",
 }
+
+_SVG_NS = "http://www.w3.org/2000/svg"
+_SVG_ALLOWED_TAGS = {
+    "svg", "g", "defs", "style", "title", "desc",
+    "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
+    "animate", "animateTransform", "animateMotion", "animateColor",
+    "linearGradient", "radialGradient", "stop", "clipPath",
+}
+_SVG_ANIM_ATTRS = {
+    "x", "y", "x1", "x2", "y1", "y2", "cx", "cy", "r", "rx", "ry",
+    "width", "height", "d", "points", "opacity", "fill", "stroke", "stroke-width",
+    "stroke-dashoffset", "stroke-dasharray", "fill-opacity", "stroke-opacity",
+    "transform", "visibility",
+}
+_SVG_TRANSFORM_TYPES = {"translate", "scale", "rotate", "skewx", "skewy"}
+
+
+def _svg_clean_attr_value(val: str) -> Optional[str]:
+    low = val.lower()
+    if "javascript:" in low or "vbscript:" in low or "expression(" in low or "data:" in low:
+        return None
+    for m in re.finditer(r"url\s*\(\s*([^)]*?)\s*\)", val, flags=re.IGNORECASE):
+        if not m.group(1).strip("'\" ").startswith("#"):
+            return None
+    return val
+
+
+def _svg_clean_style_text(txt: str) -> Optional[str]:
+    low = txt.lower()
+    for bad in ("@import", "expression(", "javascript:", "vbscript:", "behavior:", "-moz-binding", "url(", "<"):
+        if bad in low:
+            return None
+    return txt
+
+
+def sanitize_svg(raw: bytes) -> bytes:
+    """Sanitize animated SVG (SMIL/CSS) to a safe vector+animation allowlist.
+
+    Blocks DTD/XXE, scripts, event handlers, external hrefs, foreignObject, and
+    animated href injection. Output is well-formed XML in the SVG namespace.
+    """
+    if len(raw) > 2 * 1024 * 1024:
+        raise ValueError("SVG file too large (maximum 2 MB).")
+    up = raw.upper()
+    if b"<!DOCTYPE" in up or b"<!ENTITY" in up:
+        raise ValueError("SVG with DOCTYPE/ENTITY declarations is not allowed.")
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError as e:
+        raise ValueError(f"Invalid SVG XML: {e}") from None
+
+    def lname(tag: str) -> str:
+        return tag.split("}", 1)[1] if tag.startswith("{") else tag
+
+    if lname(root.tag).lower() != "svg":
+        raise ValueError("Root element must be <svg>.")
+
+    ET.register_namespace("", _SVG_NS)
+    count = [0]
+
+    def clean_el(el: ET.Element, depth: int) -> Optional[ET.Element]:
+        count[0] += 1
+        if depth > 32 or count[0] > 15000:
+            raise ValueError("SVG is too complex (too many nested elements or nodes).")
+        tag = lname(el.tag)
+        if tag not in _SVG_ALLOWED_TAGS:
+            return None
+
+        attrs: Dict[str, str] = {}
+        for k, v in el.attrib.items():
+            kl = lname(k).lower()
+            if k.startswith("{") or kl.startswith("on") or kl in ("href", "src", "srcset", "style", "xmlns"):
+                continue
+            cv = _svg_clean_attr_value(v)
+            if cv is not None:
+                attrs[k] = cv
+
+        ci = {ak.lower(): ak for ak in attrs}
+        if tag in ("animate", "animateColor"):
+            akey = ci.get("attributename")
+            aname = str(attrs.get(akey, "")).lower() if akey else ""
+            allowed = _SVG_ANIM_ATTRS if tag == "animate" else {"fill", "stroke", "stop-color"}
+            if aname not in allowed:
+                return None
+            attrs[akey] = aname
+        elif tag == "animateTransform":
+            attrs["attributeName"] = "transform"
+            if "attributename" in ci and ci["attributename"] != "attributeName":
+                attrs.pop(ci["attributename"], None)
+            tkey = ci.get("type")
+            tval = str(attrs.get(tkey, "translate")).lower() if tkey else "translate"
+            if tval not in _SVG_TRANSFORM_TYPES:
+                return None
+            if tkey:
+                attrs[tkey] = tval
+            else:
+                attrs["type"] = "translate"
+        elif tag == "animateMotion":
+            # Position-only motion along path attribute (no mpath/href)
+            pass
+
+        out = ET.Element(f"{{{_SVG_NS}}}{tag}", attrs)
+        if tag == "style":
+            cleaned = _svg_clean_style_text((el.text or "")[:50000])
+            if cleaned is None:
+                return None
+            out.text = cleaned
+        elif tag in ("title", "desc") and el.text:
+            out.text = el.text[:1000]
+
+        for child in list(el):
+            if not isinstance(child.tag, str):
+                continue
+            cc = clean_el(child, depth + 1)
+            if cc is not None:
+                out.append(cc)
+        return out
+
+    clean_root = clean_el(root, 0)
+    if clean_root is None:
+        raise ValueError("SVG root could not be sanitized.")
+    return ET.tostring(clean_root, encoding="utf-8", xml_declaration=False)
+
+
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 BUNDLED_IMAGES_DIR = Path(__file__).parent / "static" / "exercise_images"
 
@@ -777,14 +904,15 @@ async def handle_image_get(request: web.Request) -> web.Response:
     if path is None:
         raise web.HTTPNotFound()
     mime = _IMAGE_MIMES[Path(name).suffix.lower()]
-    return web.FileResponse(
-        path,
-        headers={
-            "Content-Type": mime,
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "private, max-age=3600",
-        },
-    )
+    headers = {
+        "Content-Type": mime,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, max-age=3600",
+    }
+    if mime == "image/svg+xml":
+        # Defense-in-depth: even if opened directly, no scripts or network loads can run.
+        headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"
+    return web.FileResponse(path, headers=headers)
 
 
 async def handle_image_upload(request: web.Request) -> web.Response:
@@ -808,7 +936,12 @@ async def handle_image_upload(request: web.Request) -> web.Response:
             raise ValueError("data_base64 is not valid base64.") from None
     if not (1 <= len(raw) <= MAX_IMAGE_BYTES):
         raise ValueError("Image must be between 1 byte and 4 MB.")
-    ext, mime = _sniff_image(raw)
+    is_svg = ctype == "image/svg+xml" or raw.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"<")
+    if is_svg:
+        raw = sanitize_svg(raw)
+        ext, mime = ".svg", "image/svg+xml"
+    else:
+        ext, mime = _sniff_image(raw)
     out_dir = Path(bridge.workouts.data_dir) / "images"
     out_dir.mkdir(parents=True, exist_ok=True)
     fname = f"{uuid.uuid4().hex}{ext}"

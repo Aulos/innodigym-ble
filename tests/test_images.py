@@ -60,7 +60,6 @@ class ImageValidationTests(unittest.IsolatedAsyncioTestCase):
             "../secrets.txt",
             "..\\windows\\x.gif",
             ".hidden.gif",
-            "x.svg",
             "x.html",
             "javascript:alert(1)",
             "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
@@ -172,7 +171,7 @@ class ImageHttpTests(unittest.IsolatedAsyncioTestCase):
         r = await self.client.get("/api/state")
         d = await r.json()
         self.assertEqual(d["version"], __version__)
-        self.assertEqual(__version__, "0.3.0")
+        self.assertEqual(__version__, "0.3.1")
 
 
 if __name__ == "__main__":

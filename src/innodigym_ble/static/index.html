@@ -338,7 +338,7 @@
               <label for="wo-plan-name">Plan name</label>
               <input type="text" id="wo-plan-name" required maxlength="80" value="My workout">
             </div>
-            <p class="hint">One row per set. Consecutive rows with the same exercise name, mode, and image are grouped into sets of one exercise. Images: upload PNG/JPG/GIF/WebP (max 4 MB — animated GIFs loop in the player) or paste a filename/URL.</p>
+            <p class="hint">One row per set. Consecutive rows with the same exercise name, mode, and image are grouped into sets of one exercise. Images: upload PNG/JPG/GIF/WebP (max 4 MB) or animated SVG (max 2 MB, scripts stripped) — all animate in the player — or paste a filename/URL.</p>
             <div class="wo-table-wrap">
               <table class="wo-table">
                 <thead>
@@ -1133,12 +1133,12 @@
       const thumb = document.createElement('img'); thumb.className = 'wo-thumb'; thumb.alt = ''; thumb.hidden = true;
       const imgInp = document.createElement('input');
       imgInp.type = 'text'; imgInp.dataset.kind = 'image'; imgInp.maxLength = 2048;
-      imgInp.placeholder = 'GIF/PNG or URL'; imgInp.value = image || '';
+      imgInp.placeholder = 'GIF/WebP/SVG or URL'; imgInp.value = image || '';
       imgInp.setAttribute('aria-label', 'Exercise image filename or URL');
       const upBtn = document.createElement('button');
       upBtn.type = 'button'; upBtn.className = 'wo-img-up'; upBtn.textContent = 'Upload';
       const fileInp = document.createElement('input');
-      fileInp.type = 'file'; fileInp.accept = 'image/png,image/jpeg,image/gif,image/webp'; fileInp.hidden = true;
+      fileInp.type = 'file'; fileInp.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg'; fileInp.hidden = true;
       const syncThumb = () => {
         const u = resolveImageUrl(imgInp.value);
         thumb.hidden = !u;
