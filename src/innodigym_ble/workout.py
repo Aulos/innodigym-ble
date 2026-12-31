@@ -846,6 +846,8 @@ class WorkoutEngine:
             "target_reps": s["reps"] if s else None,
             "rep_source": ex.get("rep_source", "max") if ex else "max",
             "reps_done": self._reps_done() if self.phase == "active" and ex else 0,
+            "reps_l": self._reps_deltas()[0] if self.phase == "active" and ex else 0,
+            "reps_r": self._reps_deltas()[1] if self.phase == "active" and ex else 0,
             "target_reached": self._target_reached if self.phase == "active" else False,
             "peak_force_l": round(self._peak_l, 1) if self.phase == "active" else 0.0,
             "peak_force_r": round(self._peak_r, 1) if self.phase == "active" else 0.0,

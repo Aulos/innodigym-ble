@@ -235,6 +235,26 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(e.phase, "rest")
         self.assertEqual(len(e.results), 1)
 
+    async def test_snapshot_exposes_lr_reps_and_rep_source(self):
+        e = self.h.engine
+        plan = {
+            "name": "L/R",
+            "exercises": [
+                {"name": "Lunge L", "mode": "standard", "weight_kg": 6, "reps": 5, "sets": 1, "rest_s": 20, "rep_source": "left"},
+            ],
+        }
+        await e.start(plan)
+        self.h.loaded = True
+        await self.h.tick(reps_l=100, reps_r=50)
+        await self.h.tick(reps_l=103, reps_r=51)
+        snap = e.snapshot()
+        self.assertEqual(snap["reps_l"], 3)
+        self.assertEqual(snap["reps_r"], 1)
+        self.assertEqual(snap["reps_done"], 3)
+        self.assertEqual(snap["rep_source"], "left")
+        self.h.clock.advance(7)
+        self.assertGreaterEqual(e.snapshot()["elapsed_s"], 6)
+
     async def test_pause_stop_and_persistence_across_restart(self):
         e = self.h.engine
         saved = e.save_plan(PLAN)

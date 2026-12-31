@@ -41,6 +41,7 @@
     .skip-link:focus { inset-block-start: 0.5rem; }
     a { color: var(--accent); }
     header, main, footer { max-width: 1100px; margin-inline: auto; padding-inline: 1rem; }
+    main { scroll-margin-top: 4.5rem; }
     header { padding-block: 1.25rem 0.5rem; }
     .header-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
     h1 { font-size: 1.6rem; margin: 0; letter-spacing: -0.01em; }
@@ -78,7 +79,7 @@
     #banner {
       position: fixed;
       inset-inline: 1rem;
-      inset-block-end: 1rem;
+      inset-block-start: 4rem;
       margin-inline: auto;
       max-width: 640px;
       z-index: 1000;
@@ -204,9 +205,72 @@
     .wo-table input:not([type="checkbox"]):not([type="radio"]), .wo-table select { width: 100%; min-width: 5.2rem; min-height: 44px; padding: 0.35rem 0.45rem; font-size: 0.95rem; border-radius: 6px; border: 1px solid #64748b; background: #0d1628; color: var(--text); }
     .wo-table td:first-child input[type="text"] { min-width: 9rem; }
     .wo-meta { font-size: 0.9rem; color: var(--muted); }
-    .wo-ref-card { margin-block-start: 0.55rem; background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 0.5rem; text-align: center; }
-    .wo-ref-img { display: block; margin: 0 auto; max-width: 100%; max-height: 280px; width: auto; height: auto; background: #fff; border-radius: 6px; }
-    .wo-ref-cap { font-size: 0.85rem; color: #475569; margin-block-start: 0.3rem; }
+
+    /* Sticky gym HUD: link health, load state, target kg, Gym view toggle, 1-tap Unload */
+    #hud {
+      position: sticky;
+      top: 0;
+      z-index: 900;
+      background: rgba(11, 18, 32, 0.96);
+      backdrop-filter: blur(6px);
+      border-bottom: 1px solid var(--border);
+    }
+    .hud-inner { max-width: 1100px; margin-inline: auto; padding: 0.4rem 1rem; display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; }
+    .hud-chip { flex: none; font-size: 0.82rem; font-weight: 700; padding: 0.25rem 0.55rem; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); white-space: nowrap; color: var(--text); }
+    .hud-chip.ok { border-color: var(--ok); color: var(--ok); }
+    .hud-chip.warn { border-color: var(--warn); color: var(--warn); }
+    .hud-chip.err { border-color: #f87171; color: #fca5a5; }
+    .hud-spacer { flex: 1; min-width: 0.2rem; }
+    button.hud-btn { flex: none; min-height: 42px; padding: 0.35rem 0.7rem; font-size: 0.88rem; white-space: nowrap; }
+    button.hud-btn[aria-pressed="true"] { background: #0369a1; border-color: var(--accent); color: #fff; }
+    #stale-bar { background: #3b1219; color: #fecaca; font-size: 0.85rem; font-weight: 600; padding: 0.35rem 1rem; text-align: center; border-top: 1px solid #f87171; }
+    @media (max-width: 460px) {
+      .hud-inner { padding-inline: 0.6rem; gap: 0.3rem; }
+      .hud-chip { font-size: 0.76rem; padding: 0.22rem 0.4rem; }
+      button.hud-btn { padding: 0.35rem 0.5rem; font-size: 0.82rem; }
+    }
+
+    /* Gym view (auto during non-idle workout phases or toggled manually) */
+    body.gym-mode header, body.gym-mode footer { display: none; }
+    body.gym-mode #sec-conn, body.gym-mode #sec-tel, body.gym-mode #sec-setup-grid { display: none !important; }
+    body.gym-mode main { padding-block-start: 0.6rem; }
+    body.gym-mode #sec-wo { order: -10; }
+    body.gym-mode #wo-h, body.gym-mode .wo-intro { display: none; }
+    body.gym-mode #sec-wo { padding: 0.75rem; }
+    body.gym-mode .wo-history-details { display: none; }
+
+    .wo-stage { display: grid; gap: 0.75rem; margin-block-start: 0.5rem; }
+    .wo-stats { min-width: 0; }
+    .wo-target-line { font-size: 1.12rem; font-weight: 700; margin: 0 0 0.4rem; }
+    .wo-active-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin: 0; }
+    #wo-rest-big.urgent { color: #fca5a5; }
+    .wo-complete-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 0.6rem; margin-block: 0.6rem; }
+
+    .wo-ref-card { margin: 0 auto; width: fit-content; max-width: 100%; background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 0.5rem; text-align: center; }
+    .wo-ref-img { display: block; margin: 0 auto; width: auto; height: auto; max-width: min(86vw, 460px); max-height: 300px; background: #fff; border-radius: 6px; }
+    .wo-ref-cap { font-size: 0.85rem; color: #334155; font-weight: 600; margin-block-start: 0.3rem; }
+    body.gym-mode .metric dd.wo-hero { font-size: clamp(2.75rem, 8vw, 3.5rem); }
+    body.gym-mode .wo-ref-img { max-width: min(88vw, 520px); max-height: min(34vh, 340px); }
+    @media (min-width: 900px) {
+      body.gym-mode .wo-stage { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: center; }
+      body.gym-mode .wo-ref-img { max-height: min(54vh, 450px); max-width: 100%; }
+    }
+    @media (max-width: 899px) {
+      body.gym-mode .wo-ref-card { padding: 0.35rem; }
+      body.gym-mode .wo-ref-cap { margin-block-start: 0.15rem; font-size: 0.8rem; }
+      body.gym-mode #wo-msg { font-size: 0.85rem; }
+      body.gym-mode #wo-force-line { display: none; }
+      body.gym-mode .wo-target-line { font-size: 1.02rem; margin-block-end: 0.3rem; }
+      body.gym-mode .metric { padding: 0.55rem 0.65rem; }
+    }
+    @media (max-height: 700px) and (max-width: 899px) {
+      body.gym-mode .wo-ref-img { max-height: 180px; }
+    }
+
+    /* Manual weight steppers */
+    .stepper-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.45rem; margin-block-start: 0.45rem; }
+    .stepper-row button { min-height: 48px; padding: 0.4rem 0.3rem; font-size: 1rem; font-weight: 700; }
+    #weight-lock-reason { color: #fde68a; font-weight: 600; }
     .wo-thumb { width: 56px; height: 44px; object-fit: contain; background: #fff; border-radius: 6px; border: 1px solid var(--border); flex: none; }
     .wo-preview-item { display: flex; align-items: center; gap: 0.6rem; margin: 0.25rem 0; }
     .wo-img-cell { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; min-width: 15rem; }
@@ -225,6 +289,19 @@
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to controls</a>
+
+  <div id="hud" role="region" aria-label="Live machine status and emergency unload">
+    <div class="hud-inner">
+      <span id="hud-link" class="hud-chip ok" title="Connection between this browser and the bridge">● Live</span>
+      <span id="hud-load" class="hud-chip" title="Machine motor load state">○ —</span>
+      <span id="hud-kg" class="hud-chip num" title="Target weight per cable">— kg</span>
+      <span class="hud-spacer"></span>
+      <button type="button" id="gym-view-btn" class="hud-btn" aria-pressed="false" title="Toggle distraction-free Gym view (large artwork, workout controls, no setup panels)">Gym view</button>
+      <button type="button" id="hud-unload" class="unload-btn hud-btn" disabled title="Immediately cut motor resistance (no confirmation)">■ Unload</button>
+    </div>
+    <div id="stale-bar" role="alert" hidden>⚠ Live updates from the bridge are delayed — displayed values may be stale. Reconnecting…</div>
+  </div>
+
   <!-- Single polite announcer for discrete action results/errors only (never live telemetry). -->
   <div id="announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
@@ -244,7 +321,7 @@
       <button type="button" id="banner-close" aria-label="Dismiss message">✕</button>
     </div>
 
-    <section aria-labelledby="conn-h">
+    <section id="sec-conn" aria-labelledby="conn-h">
       <h2 id="conn-h">1. Connection</h2>
       <form id="connect-form" action="/api/connect" method="post" aria-labelledby="conn-h">
         <div class="field">
@@ -271,7 +348,7 @@
       <ul id="scan-results" class="scan-list" aria-label="Discovered devices"></ul>
     </section>
 
-    <section aria-labelledby="tel-h">
+    <section id="sec-tel" aria-labelledby="tel-h">
       <h2 id="tel-h">2. Live Telemetry</h2>
       <div class="badge-row">
         <span id="load-badge" class="badge">○ Unknown load state</span>
@@ -334,9 +411,9 @@
       </figure>
     </section>
 
-    <section aria-labelledby="wo-h">
+    <section id="sec-wo" aria-labelledby="wo-h">
       <h2 id="wo-h">3. Workouts</h2>
-      <p class="small muted">Guided sets: engine sets target weight between sets (only while unloaded), detects handle load/release, counts reps from machine counter deltas, and tracks rest timers. Starting resistance is via handle button or explicit Load — never automatic.</p>
+      <p class="small muted wo-intro">Guided sets: engine sets target weight between sets (only while unloaded), detects handle load/release, counts reps from machine counter deltas, and tracks rest timers. Starting resistance is via handle button or explicit Load — never automatic. Audio cues play through this device's speaker (browser sound, not the machine buzzer) — unmute the device and tap once after reloading.</p>
 
       <div id="wo-setup">
         <div class="field" style="margin-block-start:0.7rem;">
@@ -407,61 +484,72 @@
       </div>
 
       <div id="wo-active" hidden>
-        <div class="badge-row" style="margin-block-start:0.6rem;">
+        <div class="badge-row" style="margin-block-end:0.4rem;">
           <span id="wo-phase-badge" class="badge">READY</span>
           <span id="wo-paused-badge" class="badge warn" hidden>PAUSED</span>
           <span id="wo-progress-pill" class="small muted num"></span>
         </div>
-        <p id="wo-ex-line" style="font-size:1.15rem;font-weight:700;margin-block-end:0.25rem;"></p>
-        <p id="wo-msg" class="small muted"></p>
-        <div id="wo-ref-card" class="wo-ref-card" hidden>
-          <img id="wo-ref-img" class="wo-ref-img" alt="Exercise reference illustration">
-          <div id="wo-ref-cap" class="wo-ref-cap"></div>
+        <p id="wo-ex-line" style="font-size:1.2rem;font-weight:700;margin-block:0.15rem;"></p>
+        <p id="wo-msg" class="small muted" style="margin-block:0.15rem;"></p>
+
+        <div class="wo-stage">
+          <div id="wo-ref-card" class="wo-ref-card" hidden>
+            <img id="wo-ref-img" class="wo-ref-img" alt="Exercise reference illustration">
+            <div id="wo-ref-cap" class="wo-ref-cap"></div>
+          </div>
+          <div class="wo-stats">
+            <p id="wo-target-line" class="wo-target-line num"></p>
+            <dl class="wo-active-metrics" id="wo-active-metrics">
+              <div class="metric">
+                <dt id="wo-reps-label">Reps this set</dt>
+                <dd class="wo-hero" id="wo-reps-big">—</dd>
+                <progress id="wo-rep-bar" max="10" value="0" aria-label="Reps progress"></progress>
+              </div>
+              <div class="metric" id="wo-rest-card">
+                <dt>Rest remaining</dt>
+                <dd class="wo-hero" id="wo-rest-big">—</dd>
+                <progress id="wo-rest-bar" max="60" value="0" aria-label="Rest timer progress"></progress>
+              </div>
+            </dl>
+            <p id="wo-reps-detail" class="small muted num" style="margin-block:0.35rem 0;"></p>
+            <p id="wo-force-line" class="small muted num" style="margin-block:0.2rem 0;"></p>
+          </div>
         </div>
 
-        <dl class="grid-2 wo-active-metrics" style="margin-block-start:0.6rem;">
-          <div class="metric">
-            <dt>Reps this set</dt>
-            <dd class="wo-hero" id="wo-reps-big">—</dd>
-            <progress id="wo-rep-bar" max="10" value="0" aria-label="Reps progress"></progress>
-          </div>
-          <div class="metric" id="wo-rest-card">
-            <dt>Rest remaining</dt>
-            <dd class="wo-hero" id="wo-rest-big">—</dd>
-            <progress id="wo-rest-bar" max="60" value="0" aria-label="Rest timer progress"></progress>
-          </div>
-        </dl>
-        <p id="wo-target-line" class="small"></p>
-        <p id="wo-force-line" class="small muted num"></p>
+        <div id="wo-complete-summary" hidden></div>
 
-        <div class="btn-row">
-          <button type="button" id="wo-finish-set" class="primary">■ Finish set &amp; Unload</button>
-          <button type="button" id="wo-skip-rest">Skip rest</button>
-          <button type="button" id="wo-begin-set">Start set (no load)</button>
+        <div class="btn-row" id="wo-primary-actions">
+          <button type="button" id="wo-finish-set" class="primary big" hidden>■ Finish set &amp; Unload</button>
+          <button type="button" id="wo-skip-rest" class="primary big" hidden>Skip rest</button>
+          <button type="button" id="wo-begin-set" class="primary big" hidden title="Starts counting reps immediately without sending a load command">Begin set now</button>
           <button type="button" id="wo-load-now" class="danger" title="Protocol 05 04 — apply motor resistance now" hidden>Load now</button>
         </div>
-        <div class="btn-row">
-          <button type="button" id="wo-pause">Pause</button>
-          <button type="button" id="wo-skip-ex">Skip exercise</button>
-          <button type="button" id="wo-stop" class="danger">Stop workout</button>
-          <button type="button" id="wo-dismiss" hidden>Close summary</button>
+        <div class="btn-row" style="margin-block-start:0.5rem;">
+          <button type="button" id="wo-pause" hidden>Pause</button>
+          <button type="button" id="wo-skip-set" hidden title="Advance past this set without logging it (ready/rest phases)">Skip set</button>
+          <button type="button" id="wo-skip-ex" hidden>Skip exercise</button>
+          <button type="button" id="wo-stop" class="danger" hidden>Stop workout</button>
+          <button type="button" id="wo-dismiss" class="primary" hidden>Close summary</button>
         </div>
 
-        <div class="wo-table-wrap">
-          <table class="wo-table">
-            <thead><tr><th scope="col">Exercise</th><th scope="col">kg</th><th scope="col">Reps</th><th scope="col">Peak L/R kg</th><th scope="col">Met</th></tr></thead>
-            <tbody id="wo-results-body"><tr><td colspan="5">No completed sets yet.</td></tr></tbody>
-          </table>
-        </div>
+        <details id="wo-results-details">
+          <summary>Sets logged this session (<span id="wo-logged-count">0</span>)</summary>
+          <div class="wo-table-wrap">
+            <table>
+              <thead><tr><th scope="col">Exercise</th><th scope="col">kg</th><th scope="col">Reps</th><th scope="col">Peak L/R kg</th><th scope="col">Met</th></tr></thead>
+              <tbody id="wo-results-body"><tr><td colspan="5">No completed sets yet.</td></tr></tbody>
+            </table>
+          </div>
+        </details>
       </div>
 
-      <details style="margin-block-start:0.9rem;">
+      <details class="wo-history-details" style="margin-block-start:0.9rem;">
         <summary>Recent workout sessions</summary>
         <ul id="wo-history" class="event-log" style="list-style:disc;padding-inline-start:1.2rem;"></ul>
       </details>
     </section>
 
-    <div class="grid-2">
+    <div class="grid-2" id="sec-setup-grid">
       <section aria-labelledby="w-h">
         <h2 id="w-h">4. Resistance &amp; Mode</h2>
         <div class="callout">
@@ -488,9 +576,16 @@
           <div class="field">
             <label for="weight">Target weight per cable (kg)</label>
             <input type="number" id="weight" name="weight_kg" inputmode="decimal" min="3" max="45" step="0.5" value="5"
-                   required aria-describedby="weight-hint">
+                   required aria-describedby="weight-hint weight-lock-reason">
+            <div class="stepper-row" role="group" aria-label="Adjust target weight">
+              <button type="button" data-wstep="-1" aria-label="Decrease by 1 kg">−1</button>
+              <button type="button" data-wstep="-0.5" aria-label="Decrease by 0.5 kg">−0.5</button>
+              <button type="button" data-wstep="0.5" aria-label="Increase by 0.5 kg">+0.5</button>
+              <button type="button" data-wstep="1" aria-label="Increase by 1 kg">+1</button>
+            </div>
             <input type="range" id="weight-slider" min="3" max="45" step="0.5" value="5"
                    aria-label="Target weight slider in kilograms per cable" aria-describedby="weight-hint">
+            <p id="weight-lock-reason" class="hint" role="status" hidden></p>
             <p id="weight-hint" class="hint">Allowed range will appear once connected (machine-reported limits, per cable). Combined weight ≈ 2× per-cable.</p>
           </div>
 
@@ -564,7 +659,10 @@
     const volOut = $('volume-out');
 
     let lastState = null;
+    let lastStateAt = Date.now();
     let initializedSession = null;
+    let lastWeightEditTs = 0;
+    function applyServerState(s) { lastStateAt = Date.now(); render(s); }
     let addrInitialized = false;
     let lastScanSig = '';
     let lastEventsSig = '';
@@ -610,7 +708,7 @@
       let data;
       try { data = await res.json(); }
       catch (e) { data = { ok: false, error: `Server returned HTTP ${res.status}` }; }
-      if (data.state) render(data.state);
+      if (data.state) applyServerState(data.state);
       if (!res.ok || !data.ok) {
         throw new Error(data.error || `HTTP ${res.status}`);
       }
@@ -675,16 +773,30 @@
     });
 
     weightInput.addEventListener('input', () => {
+      lastWeightEditTs = Date.now();
       weightInput.setCustomValidity('');
       weightInput.removeAttribute('aria-invalid');
       const v = parseFloat(weightInput.value);
       if (Number.isFinite(v)) weightSlider.value = String(v);
     });
     weightSlider.addEventListener('input', () => {
+      lastWeightEditTs = Date.now();
       weightInput.value = weightSlider.value;
       weightInput.setCustomValidity('');
       weightInput.removeAttribute('aria-invalid');
     });
+    document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener('change', () => { lastWeightEditTs = Date.now(); }));
+    document.querySelectorAll('[data-wstep]').forEach((b) => b.addEventListener('click', () => {
+      const delta = parseFloat(b.dataset.wstep);
+      const minW = parseFloat(weightInput.min) || 3, maxW = parseFloat(weightInput.max) || 45;
+      const cur = Number(weightInput.value) || minW;
+      const next = Math.round(Math.min(maxW, Math.max(minW, cur + delta)) * 2) / 2;
+      weightInput.value = String(next);
+      weightSlider.value = String(next);
+      weightInput.setCustomValidity('');
+      weightInput.removeAttribute('aria-invalid');
+      lastWeightEditTs = Date.now();
+    }));
 
     $('weight-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -714,8 +826,7 @@
       }
     });
 
-    $('unload-btn').addEventListener('click', async () => {
-      const btn = $('unload-btn');
+    async function doUnload(btn) {
       track(null, btn);
       try {
         await postJSON('/api/unload', {});
@@ -725,7 +836,9 @@
       } finally {
         untrack(null, btn);
       }
-    });
+    }
+    $('unload-btn').addEventListener('click', () => doUnload($('unload-btn')));
+    $('hud-unload').addEventListener('click', () => doUnload($('hud-unload')));
 
     const loadForm = $('load-form');
     if (loadForm) {
@@ -862,6 +975,18 @@
         lb.textContent = '○ IDLE — unloaded (no tension)';
       }
       $('mode-badge').textContent = 'Mode: ' + (t.mode ? (MODE_LABELS[t.mode] || t.mode) : '—');
+
+      // Sticky HUD load / target kg
+      const hLoad = $('hud-load');
+      if (!connected) { hLoad.className = 'hud-chip'; hLoad.textContent = '○ Offline'; }
+      else if (s.loaded) { hLoad.className = 'hud-chip warn'; hLoad.textContent = '● LOADED'; }
+      else { hLoad.className = 'hud-chip ok'; hLoad.textContent = '○ IDLE'; }
+      const woSnap = s.workout || {};
+      const hudKgVal = (woSnap.running && woSnap.target_weight_kg != null)
+        ? woSnap.target_weight_kg
+        : (typeof t.set_kg_l === 'number' ? t.set_kg_l : null);
+      $('hud-kg').textContent = hudKgVal != null ? `${hudKgVal} kg` : '— kg';
+      $('hud-unload').disabled = !connected || inFlight.has($('hud-unload'));
       $('freshness').textContent = s.telemetry_age_s != null
         ? `Updated ${s.telemetry_age_s.toFixed(1)}s ago${s.poll_errors ? ` · ${s.poll_errors} recent timeout(s)` : ''}`
         : 'No telemetry yet';
@@ -882,7 +1007,7 @@
       barL.value = Math.min(maxKg, Math.max(0, t.force_kg_l || 0));
       barR.value = Math.min(maxKg, Math.max(0, t.force_kg_r || 0));
 
-      // Weight controls: update limits always, values only once per connected session
+      // Weight controls: limits always; values follow machine while user isn't editing; lock while LOADED
       weightInput.min = String(minKg);
       weightInput.max = String(maxKg);
       weightSlider.min = String(minKg);
@@ -894,15 +1019,36 @@
       if (connected && initializedSession !== s.session_id) {
         initializedSession = s.session_id;
         samples = [];
-        const rawW = typeof t.set_kg_l === 'number' && t.set_kg_l > 0 ? t.set_kg_l : minKg;
-        const initW = Math.min(maxKg, Math.max(minKg, rawW));
-        weightInput.value = String(initW);
-        weightSlider.value = String(initW);
-        const m = t.mode || 'standard';
-        const radio = document.querySelector(`input[name="mode"][value="${m}"]`) || $('mode-standard');
-        radio.checked = true;
       }
-      $('weight-btn').disabled = !connected || inFlight.has($('weight-btn'));
+      const wLockedByLoad = !!s.loaded;
+      const woAutoOwnsWeight = !!(s.workout && s.workout.running && s.workout.auto_set_weight);
+      const weightLocked = !connected || wLockedByLoad || woAutoOwnsWeight;
+      const editingWeight = document.activeElement === weightInput || (Date.now() - lastWeightEditTs < 8000);
+      const rawW = typeof t.set_kg_l === 'number' && t.set_kg_l > 0 ? t.set_kg_l : minKg;
+      if (connected && !editingWeight) {
+        const syncW = Math.min(maxKg, Math.max(minKg, rawW));
+        weightInput.value = String(syncW);
+        weightSlider.value = String(syncW);
+        if (t.mode) {
+          const radio = document.querySelector(`input[name="mode"][value="${t.mode}"]`);
+          if (radio) radio.checked = true;
+        }
+      }
+      weightInput.disabled = weightLocked;
+      weightSlider.disabled = weightLocked;
+      document.querySelectorAll('input[name="mode"]').forEach((r) => { r.disabled = weightLocked; });
+      document.querySelectorAll('[data-wstep]').forEach((b) => { b.disabled = weightLocked; });
+      $('weight-btn').disabled = weightLocked || inFlight.has($('weight-btn'));
+      const lockMsg = $('weight-lock-reason');
+      if (wLockedByLoad && connected) {
+        lockMsg.hidden = false;
+        lockMsg.textContent = 'Unload first to change resistance — machine reports LOADED.';
+      } else if (woAutoOwnsWeight && connected) {
+        lockMsg.hidden = false;
+        lockMsg.textContent = 'Guided workout auto-weight is ON — target weight is managed between sets. Turn auto-weight off at workout start for manual control.';
+      } else {
+        lockMsg.hidden = true;
+      }
       $('unload-btn').disabled = !connected || inFlight.has($('unload-btn'));
 
       // Optional remote load section
@@ -1066,7 +1212,74 @@
     let lastWoHistSig = '';
     let lastWoPhase = 'idle';
     let lastWoTarget = false;
+    let lastWoCompSig = '';
+    let lastRestCountdownSec = -1;
+    let gymViewPref = lsGet('innodigym.gymView') === '1';
+    let gymViewSnoozed = false;
     let audioCtx = null;
+    let wakeLockObj = null;
+    let wakeLockWanted = false;
+
+    function vibrate(pattern) {
+      try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
+    }
+
+    function isGymMode(w) {
+      return !gymViewSnoozed && ((w && w.phase && w.phase !== 'idle') || gymViewPref);
+    }
+
+    function applyGymMode(w) {
+      const on = isGymMode(w);
+      document.body.classList.toggle('gym-mode', on);
+      const b = $('gym-view-btn');
+      b.setAttribute('aria-pressed', String(on));
+      b.textContent = on ? '⛶ Exit' : '⛶ Gym';
+      b.setAttribute('aria-label', on ? 'Exit Gym view' : 'Turn on Gym view');
+      b.title = on ? 'Exit Gym view and show all setup panels' : 'Toggle distraction-free Gym view (large artwork, workout controls, no setup panels)';
+      return on;
+    }
+
+    $('gym-view-btn').addEventListener('click', () => {
+      const w = (lastState && lastState.workout) || { phase: 'idle' };
+      if (isGymMode(w)) {
+        if (w.phase && w.phase !== 'idle') gymViewSnoozed = true;
+        gymViewPref = false;
+        lsSet('innodigym.gymView', '0');
+      } else {
+        gymViewSnoozed = false;
+        gymViewPref = true;
+        lsSet('innodigym.gymView', '1');
+      }
+      applyGymMode(w);
+      if (lastState) renderWorkout(lastState);
+      requestAnimationFrame(() => drawChart());
+    });
+
+    async function syncWakeLock(want) {
+      wakeLockWanted = want;
+      if (!want) {
+        if (wakeLockObj) {
+          try { await wakeLockObj.release(); } catch (e) {}
+          wakeLockObj = null;
+        }
+        return;
+      }
+      if (wakeLockObj || document.visibilityState !== 'visible' || !('wakeLock' in navigator)) return;
+      try {
+        wakeLockObj = await navigator.wakeLock.request('screen');
+        wakeLockObj.addEventListener('release', () => { wakeLockObj = null; });
+      } catch (e) { wakeLockObj = null; }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        ensureAudio();
+        syncWakeLock(wakeLockWanted);
+      }
+    });
+    const unlockAudioGesture = () => { if (!audioCtx || audioCtx.state === 'suspended') ensureAudio(); };
+    document.addEventListener('pointerdown', unlockAudioGesture, { passive: true });
+    document.addEventListener('keydown', unlockAudioGesture);
 
     function ensureAudio() {
       try {
@@ -1386,7 +1599,7 @@
       let data;
       try { data = await res.json(); }
       catch (e) { data = { ok: false, error: `Server returned HTTP ${res.status}` }; }
-      if (data.state) render(data.state);
+      if (data.state) applyServerState(data.state);
       if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
       return data;
     }
@@ -1499,6 +1712,7 @@
       const w = (lastState && lastState.workout) || {};
       woAction(w.paused ? 'resume' : 'pause');
     });
+    $('wo-skip-set').addEventListener('click', () => woAction('skip_set'));
     $('wo-skip-ex').addEventListener('click', () => woAction('skip_exercise'));
     $('wo-stop').addEventListener('click', () => {
       if (!window.confirm('Stop this workout now? Sets completed so far are saved, remaining sets are discarded.')) return;
@@ -1511,16 +1725,84 @@
       catch (err) { announce(err.message, 'error'); }
     });
 
+    const REP_SOURCE_LABELS = { max: 'higher side (max)', min: 'lower side (min)', left: 'left side', right: 'right side' };
+    const REP_SOURCE_SHORT = { left: 'Left reps', right: 'Right reps', min: 'Min L/R reps', max: 'Max L/R reps' };
+
+    function renderWoCompletion(w) {
+      const box = $('wo-complete-summary');
+      if (w.phase !== 'completed') { box.hidden = true; lastWoCompSig = ''; return; }
+      const results = w.results || [];
+      const sig = JSON.stringify([w.elapsed_s, results.length, results.map((r) => r.reps_done).join(',')]);
+      box.hidden = false;
+      if (sig === lastWoCompSig) return;
+      lastWoCompSig = sig;
+
+      box.textContent = '';
+      const totalReps = results.reduce((n, r) => n + (Number(r.reps_done) || 0), 0);
+      const metCount = results.filter((r) => r.target_met).length;
+      const volume = results.reduce((n, r) => n + (Number(r.weight_kg) || 0) * (Number(r.reps_done) || 0), 0);
+
+      const h = document.createElement('h3');
+      h.style.margin = '0.6rem 0 0.3rem';
+      h.textContent = 'Session summary';
+      box.appendChild(h);
+
+      const grid = document.createElement('div');
+      grid.className = 'wo-complete-grid';
+      [['Duration', fmtDuration(w.elapsed_s)], ['Sets met target', `${metCount} / ${results.length}`], ['Total reps', String(totalReps)], ['Volume (kg×reps)', `${Math.round(volume)} kg`]].forEach(([label, val]) => {
+        const d = document.createElement('div');
+        d.className = 'metric';
+        const dt = document.createElement('div'); dt.className = 'small muted'; dt.textContent = label;
+        const dd = document.createElement('div'); dd.style.fontSize = '1.45rem'; dd.style.fontWeight = '800'; dd.textContent = val;
+        d.append(dt, dd);
+        grid.appendChild(d);
+      });
+      box.appendChild(grid);
+
+      // Aggregate per exercise name (group consecutive same-name entries so L/R variants stay distinct by name)
+      const groups = [];
+      results.forEach((r) => {
+        let g = groups.find((x) => x.name === r.exercise && x.kg === r.weight_kg);
+        if (!g) { g = { name: r.exercise, kg: r.weight_kg, sets: [] }; groups.push(g); }
+        g.sets.push(r);
+      });
+      const wrap = document.createElement('div');
+      wrap.style.overflowX = 'auto';
+      const table = document.createElement('table');
+      const thead = document.createElement('thead');
+      const hr = document.createElement('tr');
+      ['Exercise', 'kg', 'Reps per set', 'Met'].forEach((hTxt) => { const th = document.createElement('th'); th.scope = 'col'; th.textContent = hTxt; hr.appendChild(th); });
+      thead.appendChild(hr); table.appendChild(thead);
+      const tb = document.createElement('tbody');
+      groups.forEach((g) => {
+        const tr = document.createElement('tr');
+        const vals = [g.name, String(g.kg), g.sets.map((s) => s.reps_done).join(' / '), `${g.sets.filter((s) => s.target_met).length}/${g.sets.length} ✓`];
+        vals.forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); });
+        tb.appendChild(tr);
+      });
+      table.appendChild(tb); wrap.appendChild(table); box.appendChild(wrap);
+    }
+
     function renderWorkout(s) {
       const w = s.workout || { phase: 'idle' };
       const activeView = w.phase && w.phase !== 'idle';
       $('wo-setup').hidden = activeView;
       $('wo-active').hidden = !activeView;
 
+      applyGymMode(w);
+      syncWakeLock(!!w.running || document.body.classList.contains('gym-mode'));
+
+      if (w.phase === 'idle' && lastWoPhase !== 'idle') gymViewSnoozed = false;
+
       // Refresh history on transitions into idle/completed:
       if ((w.phase === 'completed' || w.phase === 'idle') && lastWoPhase !== w.phase && lastWoPhase !== 'idle') {
         loadWoOverview();
       }
+      if (w.phase !== lastWoPhase) {
+        $('wo-results-details').open = (w.phase === 'completed');
+        lastRestCountdownSec = -1;
+      }
+      renderWoCompletion(w);
 
       if (activeView) {
         const pb = $('wo-phase-badge');
@@ -1528,12 +1810,26 @@
         pb.textContent = labels[w.phase] || w.phase;
         pb.className = 'badge ' + (w.phase === 'active' ? (w.target_reached ? 'ok' : 'warn') : w.phase === 'ready' ? 'ok' : '');
         $('wo-paused-badge').hidden = !w.paused;
-        $('wo-progress-pill').textContent = w.plan_name ? `${w.plan_name} · set ${w.sets_done_count}/${w.total_sets} done` : '';
+        $('wo-progress-pill').textContent = w.plan_name
+          ? `${w.plan_name} · ${w.sets_done_count}/${w.total_sets} sets · ${fmtDuration(w.elapsed_s)}`
+          : fmtDuration(w.elapsed_s);
 
-        $('wo-ex-line').textContent = w.exercise_name
-          ? `${w.exercise_name} — Set ${w.set_in_exercise} of ${w.exercise_set_count}`
-          : 'Workout summary';
-        $('wo-msg').textContent = w.message || '';
+        if (w.phase === 'completed') {
+          $('wo-ex-line').textContent = 'Workout complete';
+        } else if (w.phase === 'rest') {
+          $('wo-ex-line').textContent = w.exercise_name
+            ? `Up next: ${w.exercise_name} — Set ${w.set_in_exercise} of ${w.exercise_set_count}`
+            : 'Rest';
+        } else {
+          $('wo-ex-line').textContent = w.exercise_name
+            ? `${w.exercise_name} — Set ${w.set_in_exercise} of ${w.exercise_set_count}`
+            : 'Get ready';
+        }
+        const msgText = w.message || '';
+        const boilerplate = /^Set \d+: .* reps\. Go!$/.test(msgText);
+        $('wo-msg').hidden = boilerplate || !msgText;
+        $('wo-msg').textContent = msgText;
+
         const refCard = $('wo-ref-card');
         const refImg = $('wo-ref-img');
         const imgSrc = w.phase === 'completed' ? '' : resolveImageUrl(w.image);
@@ -1547,30 +1843,58 @@
           if (refImg.dataset.u !== imgSrc) { refImg.dataset.u = imgSrc; refImg.src = imgSrc; }
           refImg.style.transform = w.image_mirror ? 'scaleX(-1)' : '';
           $('wo-ref-cap').textContent = w.phase === 'rest'
-            ? `Up next: ${w.exercise_name} (reference during rest)`
-            : `${w.exercise_name} — reference`;
+            ? `Up next: ${w.exercise_name}${w.image_mirror ? ' (mirrored)' : ''}`
+            : `${w.exercise_name}${w.image_mirror ? ' (mirrored)' : ''}`;
         }
-        $('wo-reps-big').textContent = w.phase === 'active' ? `${w.reps_done} / ${w.target_reps}` : (w.phase === 'completed' ? '✓' : '—');
-        const rb = $('wo-rep-bar'); rb.max = w.target_reps || 1; rb.value = w.phase === 'active' ? (w.reps_done || 0) : (w.phase === 'completed' ? 1 : 0);
+
+        $('wo-active-metrics').hidden = (w.phase === 'completed');
+        if (w.phase === 'active') {
+          $('wo-reps-label').textContent = 'Reps this set';
+          $('wo-reps-big').textContent = `${w.reps_done} / ${w.target_reps}`;
+        } else {
+          $('wo-reps-label').textContent = w.phase === 'rest' ? 'Next set reps' : 'Target reps';
+          $('wo-reps-big').textContent = w.target_reps != null ? String(w.target_reps) : '—';
+        }
+        const rb = $('wo-rep-bar'); rb.max = w.target_reps || 1; rb.value = w.phase === 'active' ? (w.reps_done || 0) : 0;
+
         $('wo-rest-big').textContent = w.phase === 'rest' ? `${Math.ceil(w.rest_remaining_s)}s` : '—';
+        $('wo-rest-big').classList.toggle('urgent', w.phase === 'rest' && Number(w.rest_remaining_s) <= 5);
         const rsb = $('wo-rest-bar'); rsb.max = w.rest_total_s || 1; rsb.value = w.phase === 'rest' ? w.rest_remaining_s : 0;
+
+        $('wo-reps-detail').hidden = w.phase !== 'active';
+        if (w.phase === 'active') {
+          $('wo-reps-detail').textContent = `Machine reps L ${w.reps_l ?? 0} · R ${w.reps_r ?? 0} — counting ${REP_SOURCE_LABELS[w.rep_source] || w.rep_source}`;
+        }
+
+        $('wo-target-line').hidden = w.phase === 'completed';
         $('wo-target-line').textContent = w.target_weight_kg != null
-          ? `Target: ${w.target_weight_kg} kg/cable (mode ${w.mode || 'standard'})${w.auto_set_weight ? ' · auto-weight ON' : ' · manual weight'}`
+          ? `Target: ${w.target_weight_kg} kg/cable · ${MODE_LABELS[w.mode] || w.mode || 'Standard'}${w.rep_source && w.rep_source !== 'max' ? ' · ' + (REP_SOURCE_SHORT[w.rep_source] || w.rep_source) : ''}${w.auto_set_weight ? ' · auto-weight' : ' · manual weight'}`
           : '';
+        $('wo-force-line').hidden = w.phase === 'completed';
         const t = s.telemetry || {};
         $('wo-force-line').textContent = `Now force L/R: ${fmt(t.force_kg_l)} / ${fmt(t.force_kg_r)} kg · Peak set L/R: ${w.peak_force_l} / ${w.peak_force_r} kg · ${s.loaded ? 'LOADED' : 'unloaded'}`;
 
-        $('wo-finish-set').disabled = !(w.phase === 'active');
-        $('wo-skip-rest').disabled = !(w.phase === 'rest' && !w.paused);
-        $('wo-begin-set').disabled = !(w.phase === 'ready' && !w.paused);
-        $('wo-load-now').hidden = !s.allow_load;
-        $('wo-load-now').disabled = !s.connected || s.loaded || w.phase === 'completed';
+        // Show only phase-relevant primary actions (Unload stays in sticky HUD at all times):
+        $('wo-finish-set').hidden = w.phase !== 'active';
+        $('wo-finish-set').disabled = false;
+        $('wo-skip-rest').hidden = w.phase !== 'rest';
+        $('wo-skip-rest').disabled = !!w.paused;
+        $('wo-begin-set').hidden = w.phase !== 'ready';
+        $('wo-begin-set').disabled = !!w.paused;
+        $('wo-load-now').hidden = !(s.allow_load && w.phase === 'ready');
+        $('wo-load-now').disabled = !s.connected || !!s.loaded || !!w.paused;
+
+        $('wo-pause').hidden = !w.running;
         $('wo-pause').disabled = !w.running;
         $('wo-pause').textContent = w.paused ? 'Resume' : 'Pause';
-        $('wo-skip-ex').disabled = !(w.running && !w.paused);
+        $('wo-skip-set').hidden = !(w.phase === 'ready' || w.phase === 'rest');
+        $('wo-skip-set').disabled = !!w.paused;
+        $('wo-skip-ex').hidden = !w.running;
+        $('wo-skip-ex').disabled = !w.running;
         $('wo-dismiss').hidden = w.phase !== 'completed';
         $('wo-stop').hidden = w.phase === 'completed';
 
+        $('wo-logged-count').textContent = String((w.results || []).length);
         const resSig = JSON.stringify(w.results || []);
         if (resSig !== lastWoResSig) {
           lastWoResSig = resSig;
@@ -1579,7 +1903,7 @@
             const tr = document.createElement('tr'); const td = document.createElement('td');
             td.colSpan = 5; td.textContent = 'No completed sets yet.'; tr.appendChild(td); tb.appendChild(tr);
           } else {
-            w.results.forEach((r, idx) => {
+            w.results.forEach((r) => {
               const tr = document.createElement('tr');
               [r.exercise + ' #' + r.set_number, String(r.weight_kg), `${r.reps_done} / ${r.target_reps}`, `${r.peak_force_kg_l} / ${r.peak_force_kg_r}`, r.target_met ? '✓' : '—'].forEach((v) => {
                 const td = document.createElement('td'); td.textContent = v; tr.appendChild(td);
@@ -1590,15 +1914,25 @@
         }
       }
 
-      // Discrete cues only (beep + screen-reader announcement — never every counter tick):
+      // 3-2-1 countdown beeps near end of rest (browser speaker):
+      if (w.phase === 'rest' && !w.paused) {
+        const sec = Math.ceil(Number(w.rest_remaining_s) || 0);
+        if (sec >= 1 && sec <= 3 && sec !== lastRestCountdownSec) {
+          lastRestCountdownSec = sec;
+          beep(sec === 1 ? 1046 : 784, 0.09);
+        }
+      }
+
+      // Discrete cues only (beep + vibration + screen-reader announcement — never every counter tick):
       if (w.phase === 'active' && w.target_reached && !lastWoTarget && lastWoPhase === 'active') {
         beep(880, 0.12); beep(880, 0.12, 0.18);
+        vibrate([80, 50, 80]);
         srSay(`Target reps reached, ${w.reps_done} reps`);
       }
       if (w.phase !== lastWoPhase) {
         if (w.phase === 'active' && lastWoPhase === 'ready') { beep(660, 0.1); srSay('Set started'); }
-        if (w.phase === 'ready' && lastWoPhase === 'rest') { beep(784, 0.2); srSay('Rest over, ready for next set'); }
-        if (w.phase === 'completed') { beep(880, 0.15); beep(1046, 0.2, 0.2); srSay('Workout complete'); }
+        if (w.phase === 'ready' && lastWoPhase === 'rest') { beep(784, 0.2); vibrate([120, 60, 120]); srSay('Rest over, ready for next set'); }
+        if (w.phase === 'completed') { beep(880, 0.15); beep(1046, 0.2, 0.2); vibrate([100, 60, 100, 60, 200]); srSay('Workout complete'); }
       }
       lastWoPhase = w.phase;
       lastWoTarget = !!w.target_reached;
@@ -1646,27 +1980,43 @@
       });
     }
 
+    // ---- Client-side stream health (detects frozen SSE/poll even while BLE stays connected) ----
+    function updateStreamHealth() {
+      const ageMs = Date.now() - lastStateAt;
+      const stale = ageMs > 5000;
+      $('stale-bar').hidden = !stale;
+      const hl = $('hud-link');
+      if (stale) {
+        hl.className = 'hud-chip err';
+        hl.textContent = '⚠ Stale';
+        hl.title = `No update from bridge for ${Math.round(ageMs / 1000)} s`;
+      } else {
+        hl.className = 'hud-chip ok';
+        hl.textContent = '● Live';
+        hl.title = 'Receiving live updates from the bridge';
+      }
+    }
+    setInterval(updateStreamHealth, 1000);
+
     // ---- SSE live stream (native auto-reconnect) ----
     loadWoOverview();
     setInterval(renderWoHistory, 3000);
     const es = new EventSource(API_BASE + 'api/events');
     es.onmessage = (ev) => {
-      try { render(JSON.parse(ev.data)); } catch (e) { console.error('Bad SSE payload', e); }
+      try { applyServerState(JSON.parse(ev.data)); } catch (e) { console.error('Bad SSE payload', e); }
     };
-    es.onopen = () => { if (!lastState) fetch(API_BASE + 'api/state').then((r) => r.json()).then(render).catch(() => {}); };
+    es.onopen = () => {
+      lastStateAt = Date.now();
+      updateStreamHealth();
+      fetch(API_BASE + 'api/state').then((r) => r.json()).then(applyServerState).catch(() => {});
+    };
     // Fallback polling if a proxy buffers SSE or while stream reconnects:
     setInterval(() => {
       if (es.readyState !== EventSource.OPEN) {
-        fetch(API_BASE + 'api/state').then((r) => r.json()).then(render).catch(() => {});
+        fetch(API_BASE + 'api/state').then((r) => r.json()).then(applyServerState).catch(() => {});
       }
     }, 4000);
-    es.onerror = () => {
-      const cb = $('conn-badge');
-      if (cb.textContent === '○ Disconnected') {
-        // Keep device state accurate; note HTTP stream drop in status line
-        $('status-line').textContent = 'Web server event stream reconnecting…';
-      }
-    };
+    es.onerror = () => { updateStreamHealth(); };
   </script>
 </body>
 </html>
