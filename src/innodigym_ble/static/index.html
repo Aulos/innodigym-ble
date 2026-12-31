@@ -310,6 +310,7 @@
     body.gym-mode #wo-h, body.gym-mode .wo-intro { display: none; }
     body.gym-mode #sec-wo { padding: 0.75rem; }
     body.gym-mode .wo-history-details { display: none; }
+    body.gym-mode #sec-wo > summary { display: none; }
 
     .wo-stage { display: grid; gap: 0.75rem; margin-block-start: 0.5rem; }
     .wo-stats { min-width: 0; }
@@ -501,8 +502,14 @@
       </div>
     </details>
 
-    <section id="sec-wo" aria-labelledby="wo-h">
-      <h2 id="wo-h">Workouts</h2>
+    <details id="sec-wo" class="panel-card" open>
+      <summary>
+        <span class="conn-title" id="wo-h">Workouts</span>
+        <span id="wo-summary-badge" class="badge">Idle</span>
+        <span class="conn-chevron" aria-hidden="true">▾</span>
+        <span class="conn-summary-sub" id="wo-summary-sub">Pick a plan and press Start</span>
+      </summary>
+      <div class="conn-body">
       <details class="wo-help-details wo-intro">
         <summary>How guided sets, safety &amp; audio cues work</summary>
         <p class="small muted">Guided sets: engine sets target weight between sets (only while unloaded), detects handle load/release, counts reps from machine counter deltas, and tracks rest timers. Starting resistance is via handle button or explicit Load — never automatic. Audio cues play through this device's speaker (browser sound, not the machine buzzer) — unmute the device and tap once after reloading.</p>
@@ -638,11 +645,18 @@
         <summary>Recent workout sessions</summary>
         <ul id="wo-history" class="event-log" style="list-style:disc;padding-inline-start:1.2rem;"></ul>
       </details>
-    </section>
+      </div>
+    </details>
 
     <div class="grid-2" id="sec-setup-grid">
-      <section aria-labelledby="w-h">
-        <h2 id="w-h">Resistance &amp; Mode</h2>
+      <details id="sec-w" class="panel-card">
+        <summary>
+          <span class="conn-title" id="w-h">Resistance &amp; Mode</span>
+          <span id="w-summary-badge" class="badge num">— kg</span>
+          <span class="conn-chevron" aria-hidden="true">▾</span>
+          <span class="conn-summary-sub" id="w-summary-sub">Weight &amp; resistance mode</span>
+        </summary>
+        <div class="conn-body">
         <div class="callout">
           <strong>How loading works:</strong> set weight &amp; mode below while <strong>unloaded</strong>, then press the
           <strong>physical handle button</strong> on the machine to engage resistance. Release/press the handle button to stop,
@@ -707,7 +721,8 @@
             </fieldset>
           </form>
         </div>
-      </section>
+        </div>
+      </details>
 
       <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;align-content:start;min-width:0;">
         <details id="sec-vol" class="panel-card">
@@ -803,6 +818,13 @@
     const logDetailsEl = $('sec-log');
     logDetailsEl.open = lsGet('innodigym.logOpen') === '1';
     logDetailsEl.addEventListener('toggle', () => { lsSet('innodigym.logOpen', logDetailsEl.open ? '1' : '0'); });
+    const woDetailsEl = $('sec-wo');
+    woDetailsEl.open = lsGet('innodigym.woOpen') !== '0';
+    woDetailsEl.addEventListener('toggle', () => { lsSet('innodigym.woOpen', woDetailsEl.open ? '1' : '0'); });
+    const wDetailsEl = $('sec-w');
+    wDetailsEl.open = lsGet('innodigym.wOpen') === '1';
+    wDetailsEl.addEventListener('toggle', () => { lsSet('innodigym.wOpen', wDetailsEl.open ? '1' : '0'); });
+    let woLastPhaseForOpen = 'idle';
 
     let bannerTimer = null;
     function announce(msg, kind) {
@@ -1260,6 +1282,16 @@
       document.querySelectorAll('input[name="mode"]').forEach((r) => { r.disabled = weightLocked; });
       document.querySelectorAll('[data-wstep]').forEach((b) => { b.disabled = weightLocked; });
       $('weight-btn').disabled = weightLocked || inFlight.has($('weight-btn'));
+      const wBadge = $('w-summary-badge');
+      wBadge.textContent = connected ? (typeof t.set_kg_l === 'number' ? `${$('m-set').textContent} kg` : '— kg') : 'Offline';
+      wBadge.className = 'badge num' + (connected && s.loaded ? ' warn' : '');
+      const wModeShort = t.mode ? (MODE_LABELS[t.mode] || t.mode).split(' ')[0] : '—';
+      $('w-summary-sub').textContent = !connected
+        ? 'Connect to adjust weight & resistance mode'
+        : (s.loaded
+          ? `Mode: ${wModeShort} · LOADED — unload first to change`
+          : (woAutoOwnsWeight ? `Mode: ${wModeShort} · Workout auto-weight ON` : `Mode: ${wModeShort} · Unloaded — tap to adjust`));
+
       const lockMsg = $('weight-lock-reason');
       if (wLockedByLoad && connected) {
         lockMsg.hidden = false;
@@ -2255,6 +2287,23 @@
       const activeView = w.phase && w.phase !== 'idle';
       $('wo-setup').hidden = activeView;
       $('wo-active').hidden = !activeView;
+
+      // Auto-open Workouts when a workout starts (so player is never hidden); otherwise respect user's choice.
+      if (activeView && woLastPhaseForOpen === 'idle') woDetailsEl.open = true;
+      woLastPhaseForOpen = w.phase || 'idle';
+      const wsb = $('wo-summary-badge');
+      if (!activeView) {
+        const pObj = allPlans().find((x) => x.id === woSelectedPlanId);
+        wsb.className = 'badge';
+        wsb.textContent = 'Idle';
+        $('wo-summary-sub').textContent = pObj ? `${pObj.name} · ready to start` : 'Pick a plan and press Start';
+      } else {
+        wsb.className = 'badge ' + (w.phase === 'active' ? (w.target_reached ? 'ok' : 'warn') : w.phase === 'ready' ? 'ok' : '');
+        wsb.textContent = { ready: 'READY', active: 'ACTIVE SET', rest: 'REST', completed: 'COMPLETED ✓' }[w.phase] || w.phase;
+        $('wo-summary-sub').textContent = w.phase === 'completed'
+          ? `${w.sets_done_count} sets done · ${fmtDuration(w.elapsed_s)}`
+          : `${w.exercise_name || 'Workout'} · Set ${w.set_in_exercise}/${w.exercise_set_count} (${w.sets_done_count}/${w.total_sets} done)`;
+      }
 
       applyGymMode(w);
       syncWakeLock(!!w.running || document.body.classList.contains('gym-mode'));

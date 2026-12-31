@@ -250,7 +250,7 @@ class ImageHttpTests(unittest.IsolatedAsyncioTestCase):
         r = await self.client.get("/api/state")
         d = await r.json()
         self.assertEqual(d["version"], __version__)
-        self.assertEqual(__version__, "0.4.3")
+        self.assertEqual(__version__, "0.4.4")
 
 
 if __name__ == "__main__":
