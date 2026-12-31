@@ -130,9 +130,12 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.h.unloads, 0)
         self.assertEqual(self.h.engine.phase, "active")
 
-        # Advance clock >1s and release handle -> set recorded & rest starts & NEXT weight set during rest:
+        # Advance clock >1s and release handle -> debounced release (>=1.3 s continuous unload) -> rest:
         self.h.clock.advance(2.0)
         self.h.loaded = False
+        await self.h.tick(force_kg_l=0.0)
+        self.assertEqual(e.phase, "active")  # not ended on a single unloaded sample
+        self.h.clock.advance(1.4)
         await self.h.tick(force_kg_l=0.0)
         self.assertEqual(e.phase, "rest")
         self.assertEqual(len(e.results), 1)
@@ -176,6 +179,8 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         await self.h.tick(reps_l=204, reps_r=104)
         self.h.loaded = False
         await self.h.tick()
+        self.h.clock.advance(1.4)
+        await self.h.tick()
         self.assertEqual(e.phase, "completed")
         hist = e.history(10)
         self.assertEqual(len(hist), 1)
@@ -195,9 +200,12 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.h.weights_sent, [])  # blocked while loaded
         await self.h.tick()
         self.assertEqual(e.phase, "active")
-        # Unload -> completes set into rest, weight retry allowed when unloaded:
+        # Unload -> after release debounce completes set into rest, weight retry allowed when unloaded:
         self.h.clock.advance(5.0)
         self.h.loaded = False
+        await self.h.tick()
+        self.assertEqual(e.phase, "active")
+        self.h.clock.advance(1.4)
         await self.h.tick()
         self.assertEqual(e.phase, "rest")
         self.assertTrue(len(self.h.weights_sent) >= 1)
@@ -216,6 +224,109 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(e.phase, "rest")
         self.assertEqual(len(e.results), 1)
         self.assertEqual(e.results[0]["reason"], "auto_unload")
+
+    async def test_release_debounce_ignores_brief_slack(self):
+        e = self.h.engine
+        await e.start(PLAN)  # target 3 reps, rest 30s
+        await self.h.tick()  # set session baseline on first ready tick (reps 100/50)
+        self.h.loaded = True
+        await self.h.tick(reps_l=100)
+        self.assertEqual(e.phase, "active")
+
+        # 2 reps then brief slack 0.5 s:
+        self.h.clock.advance(3.0)
+        self.h.loaded = False
+        await self.h.tick(reps_l=102)
+        self.h.clock.advance(0.5)
+        await self.h.tick()
+        self.assertEqual(e.phase, "active")
+        self.assertEqual(len(e.results), 0)
+
+        # Re-load before debounce -> unload timer resets:
+        self.h.loaded = True
+        await self.h.tick()
+        self.h.loaded = False
+        await self.h.tick()
+        self.h.clock.advance(1.0)
+        await self.h.tick()
+        self.assertEqual(e.phase, "active")
+
+        # Full continuous unload past 1.3 s debounce -> set completes:
+        self.h.clock.advance(0.4)
+        await self.h.tick()
+        self.assertEqual(e.phase, "rest")
+        self.assertEqual(len(e.results), 1)
+        self.assertEqual(e.results[0]["reps_done"], 2)
+        self.assertEqual(e.results[0]["start_counter_l"], 100)
+        self.assertEqual(e.results[0]["end_counter_l"], 102)
+        self.assertGreaterEqual(e.results[0]["unload_held_s"], 1.3)
+        self.assertIn("ended_wall", e.results[0])
+
+    async def test_short_zero_rep_touch_does_not_consume_set(self):
+        e = self.h.engine
+        await e.start(PLAN)
+        weights_before = len(self.h.weights_sent)
+        await self.h.tick()
+        self.h.loaded = True
+        await self.h.tick()  # active, 0 reps
+        self.h.clock.advance(1.0)
+        self.h.loaded = False
+        await self.h.tick()
+        self.h.clock.advance(1.4)
+        await self.h.tick()  # debounce met, dur ~2.4s < 5s, 0 reps -> back to ready
+        self.assertEqual(e.phase, "ready")
+        self.assertEqual(len(e.results), 0)
+        self.assertEqual(e.set_idx, 0)
+        self.assertEqual(e.ex_idx, 0)
+        self.assertEqual(len(self.h.weights_sent), weights_before)  # weight already set, no re-send needed
+
+        # Now do a real set with reps -> advances normally:
+        self.h.loaded = True
+        await self.h.tick()
+        self.h.clock.advance(6.0)
+        self.h.loaded = False
+        await self.h.tick(reps_l=103)  # +3 reps hits target 3
+        self.h.clock.advance(1.4)
+        await self.h.tick()
+        self.assertEqual(e.phase, "rest")
+        self.assertEqual(len(e.results), 1)
+        self.assertEqual(e.results[0]["reps_done"], 3)
+
+    async def test_carry_baseline_counts_reps_pulled_between_sets(self):
+        e = self.h.engine
+        plan = {
+            "name": "Carry",
+            "exercises": [{"name": "Row", "mode": "standard", "rep_source": "max", "weight_kg": 5, "reps": 5, "sets": 2, "rest_s": 30}],
+        }
+        await e.start(plan)
+        await self.h.tick(reps_l=100, reps_r=50)
+        self.h.loaded = True
+        await self.h.tick(reps_l=100)
+        self.h.clock.advance(8.0)
+        self.h.loaded = False
+        await self.h.tick(reps_l=105, reps_r=50)  # set 1: 5 reps
+        self.h.clock.advance(1.4)
+        await self.h.tick()
+        self.assertEqual(e.phase, "rest")
+        self.assertEqual(e.results[0]["reps_done"], 5)
+
+        # 4 s into rest, user starts pulling early (3 reps pulled before load edge fully settles):
+        self.h.clock.advance(4.0)
+        await self.h.tick(reps_l=106)  # counter ticks in rest, unloaded: stays in rest, baseline preserved
+        self.assertEqual(e.phase, "rest")
+        self.h.loaded = True
+        await self.h.tick(reps_l=108)  # load during rest -> starts next set immediately, baseline still 105!
+        self.assertEqual(e.phase, "active")
+        self.assertEqual(e.snapshot()["reps_done"], 3)  # reps 106 (rest) + 107,108 counted — none erased!
+
+        self.h.clock.advance(8.0)
+        self.h.loaded = False
+        await self.h.tick(reps_l=110)  # 5 reps total on set 2
+        self.h.clock.advance(1.4)
+        await self.h.tick()
+        self.assertEqual(e.phase, "completed")
+        self.assertEqual(len(e.results), 2)
+        self.assertEqual(sum(r["reps_done"] for r in e.results), 10)  # all 10 machine reps (100->110) counted!
 
     async def test_finish_set_while_paused_unloads_and_completes(self):
         e = self.h.engine

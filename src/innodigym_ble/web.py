@@ -531,28 +531,32 @@ class GymBridge:
         except Exception:
             return None
 
+    async def _poll_once(self, client: InnodigymClient) -> Any:
+        # Single attempt with short timeout; on_tel updates self._tel_dict on every notification anyway.
+        return await client.poll_telemetry(timeout=0.6, retries=0)
+
     async def _poll_loop(self, client: InnodigymClient) -> None:
+        poll_task: Optional[asyncio.Task] = None
         try:
             while self.client is client and getattr(client._client, "is_connected", True):
                 t0 = time.monotonic()
-                try:
-                    res = await client.poll_telemetry(timeout=1.5, retries=1)
-                    if isinstance(res, p.Telemetry) and not self._tel_dict:
-                        d = telemetry_to_dict(res)
-                        d["freq_l"] = res.left_frequency
-                        d["freq_r"] = res.right_frequency
-                        self._tel_dict = d
-                    self.poll_errors = 0
-                except TimeoutError:
-                    self.poll_errors += 1
-                except asyncio.CancelledError:
-                    raise
-                except Exception as e:
-                    if not getattr(client._client, "is_connected", True):
-                        break
-                    self.poll_errors += 1
-                    if self.poll_errors % 10 == 1:
-                        self._record(f"Poll error ({type(e).__name__}): {e}")
+                # Collect finished background telemetry request results without ever blocking workout ticks.
+                if poll_task is not None and poll_task.done():
+                    try:
+                        poll_task.result()
+                        self.poll_errors = 0
+                    except asyncio.CancelledError:
+                        pass
+                    except TimeoutError:
+                        self.poll_errors += 1
+                    except Exception as e:
+                        self.poll_errors += 1
+                        if self.poll_errors % 10 == 1 and getattr(client._client, "is_connected", True):
+                            self._record(f"Poll error ({type(e).__name__}): {e}")
+                    poll_task = None
+
+                if poll_task is None and getattr(client._client, "is_connected", True):
+                    poll_task = asyncio.create_task(self._poll_once(client))
 
                 if not getattr(client._client, "is_connected", True):
                     break
@@ -566,6 +570,10 @@ class GymBridge:
         except asyncio.CancelledError:
             raise
         finally:
+            if poll_task is not None and not poll_task.done():
+                poll_task.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await poll_task
             if self.client is client and not getattr(client._client, "is_connected", True):
                 self.status_message = "BLE connection lost. Use Reconnect or Connect to re-establish."
                 self._record("BLE connection lost")

@@ -149,8 +149,51 @@ class WorkoutHttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(code, 400)
 
 
-if __name__ == "__main__":
-    unittest.main()
+
+
+    async def test_ticks_not_blocked_by_slow_telemetry_polls_and_single_inflight(self):
+        code, _ = await self._post("/api/connect", {"address": "FAKE:W", "name_hint": "P1 Plus"})
+        self.assertEqual(code, 200)
+        bridge = self.bridge
+        client = bridge.client
+        self.assertIsNotNone(client)
+
+        orig_poll = client.poll_telemetry
+        orig_tick = bridge.workouts.on_tick
+        orig_iv = bridge.poll_interval
+        active_polls = 0
+        max_active = 0
+        tick_calls = 0
+
+        async def slow_poll(*args, **kwargs):
+            nonlocal active_polls, max_active
+            active_polls += 1
+            max_active = max(max_active, active_polls)
+            try:
+                await asyncio.sleep(0.4)
+                raise TimeoutError("simulated dropped telemetry")
+            finally:
+                active_polls -= 1
+
+        async def counting_tick(*args, **kwargs):
+            nonlocal tick_calls
+            tick_calls += 1
+            return await orig_tick(*args, **kwargs)
+
+        try:
+            bridge.poll_interval = 0.02
+            client.poll_telemetry = slow_poll
+            bridge.workouts.on_tick = counting_tick
+            tick_calls = 0
+            await asyncio.sleep(0.35)
+        finally:
+            client.poll_telemetry = orig_poll
+            bridge.workouts.on_tick = orig_tick
+            bridge.poll_interval = orig_iv
+
+        # Old code blocked on the 0.4 s poll and would run 0 ticks in a 0.35 s window; new loop keeps ticking.
+        self.assertGreaterEqual(tick_calls, 5, f"expected unblocked ticks, got {tick_calls}")
+        self.assertEqual(max_active, 1, "must never pile up concurrent telemetry requests")
 
 
 class UiMarkupRegressionTests(unittest.TestCase):
@@ -179,3 +222,7 @@ class UiMarkupRegressionTests(unittest.TestCase):
         # Old fragile per-set row table and implicit merge heuristic are gone:
         self.assertNotIn("tr.wo-row", INDEX_HTML)
         self.assertNotIn("wo-rows-body", INDEX_HTML)
+
+
+if __name__ == "__main__":
+    unittest.main()

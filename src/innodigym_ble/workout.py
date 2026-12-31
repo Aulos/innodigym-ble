@@ -29,6 +29,10 @@ IMPORT_EXPORT_FORMAT = "innodigym-workouts"
 IMPORT_EXPORT_VERSION = 1
 MAX_IMPORT_PLANS = 200
 IMPORT_CONFLICT_MODES = ("rename", "skip", "overwrite")
+# Handle release must stay continuously unloaded for this long before auto-ending a set:
+RELEASE_DEBOUNCE_S = 1.3
+# Unloads with 0 counted reps faster than this are treated as accidental touches/re-grips (no set consumed):
+MIN_SET_DURATION_S = 5.0
 
 STARTER_PLANS: List[Dict[str, Any]] = [
     {
@@ -258,6 +262,9 @@ class WorkoutEngine:
         self._last_loaded: bool = False
         self._start_reps_l: Optional[int] = None
         self._start_reps_r: Optional[int] = None
+        self._carry_baseline_l: Optional[int] = None
+        self._carry_baseline_r: Optional[int] = None
+        self._unload_since: Optional[float] = None
         self._active_started_mono = 0.0
         self._target_reached = False
         self._target_hit_mono = 0.0
@@ -513,6 +520,9 @@ class WorkoutEngine:
         self.results = []
         self._start_reps_l = None
         self._start_reps_r = None
+        self._carry_baseline_l = None
+        self._carry_baseline_r = None
+        self._unload_since = None
         self._target_reached = False
         self._target_hit_mono = 0.0
         self._auto_unload_sent = False
@@ -541,6 +551,9 @@ class WorkoutEngine:
         self._target_reached = False
         self._session_start_mono = 0.0
         self._session_end_mono = None
+        self._unload_since = None
+        self._carry_baseline_l = None
+        self._carry_baseline_r = None
 
     async def _enter_active(self, now: float) -> None:
         ex, s = self._current_ex_set()
@@ -549,8 +562,15 @@ class WorkoutEngine:
             return
         self.phase = "active"
         self._active_started_mono = now
-        self._start_reps_l = int(self._last_tel.get("reps_l") or 0)
-        self._start_reps_r = int(self._last_tel.get("reps_r") or 0)
+        # Baseline carries over from end of previous set (or session start) so reps pulled during
+        # rest / ready are counted toward this set instead of being silently erased.
+        if self._carry_baseline_l is not None and self._carry_baseline_r is not None:
+            self._start_reps_l = self._carry_baseline_l
+            self._start_reps_r = self._carry_baseline_r
+        else:
+            self._start_reps_l = int(self._last_tel.get("reps_l") or 0)
+            self._start_reps_r = int(self._last_tel.get("reps_r") or 0)
+        self._unload_since = None
         self._target_reached = False
         self._target_hit_mono = 0.0
         self._auto_unload_sent = False
@@ -653,7 +673,18 @@ class WorkoutEngine:
             "peak_force_kg_r": round(self._peak_r, 1),
             "duration_s": round(max(0.0, now - self._active_started_mono), 1),
             "reason": reason,
+            # Diagnostics to distinguish app filtering vs machine counter misses:
+            "start_counter_l": self._start_reps_l,
+            "start_counter_r": self._start_reps_r,
+            "end_counter_l": int(self._last_tel.get("reps_l") or 0),
+            "end_counter_r": int(self._last_tel.get("reps_r") or 0),
+            "unload_held_s": round(max(0.0, now - self._unload_since), 2) if self._unload_since is not None else 0.0,
+            "ended_wall": round(self._wall(), 2),
         })
+        # Next set's baseline starts where this set ended — nothing pulled between sets is lost.
+        self._carry_baseline_l = int(self._last_tel.get("reps_l") or 0)
+        self._carry_baseline_r = int(self._last_tel.get("reps_r") or 0)
+        self._unload_since = None
         self._weight_applied = False
         self._target_reached = False
 
@@ -677,12 +708,21 @@ class WorkoutEngine:
         async with self._tick_lock:
             tel = tel or {}
             now = self._mono()
-            prev_loaded = self._last_loaded
             self._last_tel = tel
             self._last_loaded = bool(loaded)
 
             if self.phase in ("idle", "completed") or self.paused:
                 return
+
+            # Capture session baseline on first tick of set 1 before any load edge:
+            if (
+                self.phase == "ready"
+                and self._carry_baseline_l is None
+                and self._carry_baseline_r is None
+                and not self.results
+            ):
+                self._carry_baseline_l = int(self._last_tel.get("reps_l") or 0)
+                self._carry_baseline_r = int(self._last_tel.get("reps_r") or 0)
 
             if self.phase == "active":
                 fl = self._last_tel.get("force_kg_l")
@@ -711,9 +751,23 @@ class WorkoutEngine:
                         await self._complete_set("auto_unload")
                     return
 
-                # Handle released / machine unloaded (small 0.4s grace against contact bounce):
-                if prev_loaded and not self._last_loaded and (now - self._active_started_mono) >= 0.4:
-                    await self._complete_set("released")
+                # Handle released / machine unloaded: require continuous unload debounce so momentary
+                # slack between reps never ends a set, and never consume sets with 0 reps (<5s touches):
+                if self._last_loaded:
+                    self._unload_since = None
+                else:
+                    if self._unload_since is None:
+                        self._unload_since = now
+                    if (now - self._unload_since) >= RELEASE_DEBOUNCE_S:
+                        dur = max(0.0, now - self._active_started_mono)
+                        if self._reps_done() == 0 and dur < MIN_SET_DURATION_S:
+                            self.phase = "ready"
+                            self._unload_since = None
+                            self.message = "Released before reps — same set is still ready. Press handle to begin."
+                            self._notify()
+                            return
+                        await self._complete_set("released")
+                        return
 
             elif self.phase == "ready":
                 if not self._weight_applied:
@@ -724,6 +778,11 @@ class WorkoutEngine:
             elif self.phase == "rest":
                 if not self._weight_applied:
                     await self._apply_target()
+                if self._last_loaded:
+                    # Handle loaded during rest = starting next set early: end rest now and count
+                    # every rep since the previous set ended (carry-over baseline).
+                    await self._enter_active(now)
+                    return
                 if now >= self._rest_deadline:
                     self.phase = "ready"
                     nex, ns = self._current_ex_set()
@@ -746,6 +805,7 @@ class WorkoutEngine:
         elif cmd == "resume":
             if self.paused:
                 self.paused = False
+                self._unload_since = None
                 if self.phase == "rest":
                     self._rest_deadline = now + self._pause_rest_remaining
                 self.message = "Workout resumed."
@@ -768,6 +828,9 @@ class WorkoutEngine:
                 await self._complete_set("finish_set")
         elif cmd == "skip_set":
             if self.phase in ("ready", "rest") and not self.paused:
+                self._carry_baseline_l = int(self._last_tel.get("reps_l") or 0)
+                self._carry_baseline_r = int(self._last_tel.get("reps_r") or 0)
+                self._unload_since = None
                 if not self._advance_pointer():
                     self._finish_session("completed")
                 else:
@@ -777,6 +840,9 @@ class WorkoutEngine:
                     await self._apply_target(force=True)
         elif cmd == "skip_exercise":
             if self.phase in ("ready", "active", "rest"):
+                self._carry_baseline_l = int(self._last_tel.get("reps_l") or 0)
+                self._carry_baseline_r = int(self._last_tel.get("reps_r") or 0)
+                self._unload_since = None
                 if self._last_loaded:
                     with suppress(Exception):
                         await self._unload_cb()

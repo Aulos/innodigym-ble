@@ -220,6 +220,38 @@ class ClientBehaviorTests(unittest.IsolatedAsyncioTestCase):
             fake.push_notification(bytes([0x0C, 0x09, 0x02]))
             self.assertFalse(c.is_loaded)
 
+    async def test_right_state_byte_and_button_hint_grace(self):
+        fake = FakeBleakClient(None)
+        async with ic.InnodigymClient("FAKE", client_obj=fake, write_min_interval_s=0.0) as c:
+            await c.get_equipment_info()
+            c.equipment_info.protocol_version = 21  # V6
+
+            # Right motor loaded (P[3]=0x04) while left is unloaded (P[2]=0x02):
+            pl = bytearray(fake._make_telemetry_payload())
+            pl[2] = 0x02
+            pl[3] = 0x04
+            fake.push_notification(bytes(pl))
+            self.assertIsNotNone(c.last_telemetry)
+            self.assertEqual(c.last_telemetry.right_state_raw, 0x04)
+            self.assertTrue(c.is_loaded)
+            self.assertTrue(ic.telemetry_to_dict(c.last_telemetry)["loaded"])
+
+            # Handle button LOAD push then a slightly stale telemetry frame (both 0x02) -> hint holds:
+            fake.push_notification(bytes([0x0C, 0x09, 0x03]))
+            self.assertTrue(c.is_loaded)
+            stale = bytearray(fake._make_telemetry_payload())
+            stale[2] = stale[3] = 0x02
+            fake.push_notification(bytes(stale))
+            self.assertTrue(c.is_loaded)  # not clobbered by in-flight stale poll within grace window
+
+            # Once fresh telemetry confirms loaded, hint clears; then wire unload is honored:
+            pl2 = bytearray(fake._make_telemetry_payload())
+            pl2[3] = 0x04
+            fake.push_notification(bytes(pl2))
+            self.assertTrue(c.is_loaded)
+            fake.push_notification(bytes(stale))
+            self.assertFalse(c.is_loaded)
+
     async def test_unload_sends_05_02(self):
         fake = FakeBleakClient(None)
         async with ic.InnodigymClient("FAKE", client_obj=fake) as c:

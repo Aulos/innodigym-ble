@@ -87,6 +87,8 @@ class InnodigymClient:
         self.last_status: Optional[bytes] = None
         self.last_ack: Optional[bytes] = None
         self.button_loaded: Optional[bool] = None
+        self._btn_hint_val: Optional[bool] = None
+        self._btn_hint_ts: float = 0.0
         self.received_frames: int = 0
         self.bad_frames: int = 0
 
@@ -228,7 +230,19 @@ class InnodigymClient:
             self.last_telemetry = tel
             self.last_telemetry_ts = time.monotonic()
             if tel is not None and tel.left_state_raw in (0x02, 0x04):
-                self.button_loaded = (tel.left_state_raw == 0x04)
+                now_m = time.monotonic()
+                wire_loaded = bool(tel.loaded_any)
+                # A very recent handle-button push event may refer to a state transition that a poll
+                # already in flight has not reflected yet — give it a short grace window (1.5 s).
+                if (
+                    self._btn_hint_val is not None
+                    and (now_m - self._btn_hint_ts) < 1.5
+                    and wire_loaded != self._btn_hint_val
+                ):
+                    self.button_loaded = self._btn_hint_val
+                else:
+                    self._btn_hint_val = None
+                    self.button_loaded = wire_loaded
             if self.on_telemetry:
                 self._emit(self.on_telemetry, tel, P)
         elif key1 == 0x09 and key2 == 0x02:
@@ -237,8 +251,12 @@ class InnodigymClient:
             # Handle button load/unload event observed on hardware: 03 loaded, 02 unloaded
             if P[2] == 0x03:
                 self.button_loaded = True
+                self._btn_hint_val = True
+                self._btn_hint_ts = time.monotonic()
             elif P[2] == 0x02:
                 self.button_loaded = False
+                self._btn_hint_val = False
+                self._btn_hint_ts = time.monotonic()
             if self.on_button_event:
                 self._emit(self.on_button_event, bytes(P))
         elif key1 == 0xD0:
@@ -254,7 +272,7 @@ class InnodigymClient:
         if self.button_loaded is not None:
             return self.button_loaded
         if self.last_telemetry is not None:
-            return self.last_telemetry.left_state_raw == 0x04
+            return self.last_telemetry.loaded_any
         return None
 
     async def _write(self, wire: bytes) -> None:
@@ -406,8 +424,9 @@ def telemetry_to_dict(tel: Optional[p.Telemetry]) -> Dict[str, Any]:
     if tel is None:
         return {}
     return {
-        "loaded": tel.left_state_raw == 0x04,
+        "loaded": bool(tel.loaded_any),
         "state_raw": tel.left_state_raw,
+        "state_raw_r": tel.right_state_raw,
         "mode": tel.mode_name,
         "mode_byte": tel.mode_byte_left,
         "set_kg_l": round(tel.wire_set_kg_l, 2),

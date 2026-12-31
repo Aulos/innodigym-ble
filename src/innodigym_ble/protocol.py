@@ -394,6 +394,7 @@ class Telemetry:
 
     # Decoded fields (names chosen from PowerAdvancedData keys / verified byte sources)
     left_state_raw: int = 0        # V6: P[2]; Legacy: P[2]
+    right_state_raw: Optional[int] = None  # V6: P[3] right load state (0x02 unloaded / 0x04 loaded); None if unknown/legacy
     mode_byte_left: int = 0        # P[4] (mode enum source in V6; raw byte into 0x33 in Legacy)
     mode_byte_secondary: int = 0   # V6: P[7] (into 0x33); Legacy: P[5] (LLZPowerMode.fromInt source)
     mode: int = MODE_STANDARD      # normalized mode byte via llz_mode_from_byte
@@ -431,6 +432,11 @@ class Telemetry:
     @property
     def loaded_left(self) -> bool:
         return self.left_state_raw == 0x04
+
+    @property
+    def loaded_any(self) -> bool:
+        """True when left/primary or right load state byte reports loaded (0x04)."""
+        return self.left_state_raw == 0x04 or self.right_state_raw == 0x04
 
 
 def parse_telemetry(frame_or_payload: bytes, protocol_version: Optional[int] = None) -> Telemetry:
@@ -470,6 +476,8 @@ def parse_telemetry(frame_or_payload: bytes, protocol_version: Optional[int] = N
 
     # Exact app parser mapping (verified by executing 0.1.2 _handleDeviceData_V6 / _handleDeviceData):
     t.left_state_raw = P[2]  # F[5] -> slot 0x133
+    if ver > 5 and len(P) > 3 and P[3] in (0x02, 0x04):
+        t.right_state_raw = P[3]  # F[6] right load state (V6)
     if ver > 5:
         t.mode_byte_left = P[4]
         t.mode = llz_mode_from_byte(P[4])
